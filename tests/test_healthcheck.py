@@ -1228,34 +1228,6 @@ class TestSeverityFromFailures:
         assert hc.severity_from_failures(30, 10) == "red"
 
 
-class TestFeedTreatsAsUnfetchable:
-    """Optional DTD entity-expansion (billion laughs) guard."""
-
-    def test_rejects_internal_entity_doctype(self):
-        import healthcheck as hc
-        payload = (
-            '<?xml version="1.0" encoding="UTF-8"?>'
-            '<!DOCTYPE rss [<!ENTITY lol "lol">'
-            '<!ENTITY haha "&lol;&lol;">]>'
-            '<rss><channel><item><title>x</title></item></channel></rss>'
-        )
-        assert hc.feed_treats_as_unfetchable(payload) is True
-
-    def test_allows_plain_feed_without_doctype(self):
-        import healthcheck as hc
-        ok = '<rss><channel><item><title>operational</title></item></channel></rss>'
-        assert hc.feed_treats_as_unfetchable(ok) is False
-
-    def test_allows_doctype_with_external_subset_only(self):
-        import healthcheck as hc
-        ok = (
-            '<?xml version="1.0"?>'
-            '<!DOCTYPE feed SYSTEM "feed.dtd">'
-            '<feed><entry><title>ok</title></entry></feed>'
-        )
-        assert hc.feed_treats_as_unfetchable(ok) is False
-
-
 class TestSetHealthStatus:
     """Direct DB mutation path used by the worker thread."""
 
@@ -1365,4 +1337,93 @@ class TestSetHealthStatus:
         assert hist is not None
         assert hist[0] == "green"
         assert hist[1] == "red"
+
+
+# ── History retention: per-item pruning (regression) ────────────────
+# Both history writers (record_history in statuspage/db.py for admin
+# mutations, and _set_health_status in healthcheck.py for the worker) used
+# to prune with `id NOT IN (SELECT … WHERE item_id = <this>)` — which only
+# lists THIS item's kept ids and therefore deleted every OTHER item's
+# history the moment this item flipped. That silently destroys the
+# status_history timeline. These tests pin the fix.
+
+class TestHistoryPrunePerItem:
+    """History pruning must be per-item, never cross-item."""
+
+    @staticmethod
+    def _make_db(path, n_items=2):
+        conn = sqlite3.connect(str(path))
+        conn.execute(
+            """CREATE TABLE status_items (
+                id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE,
+                status TEXT NOT NULL DEFAULT 'green', notes TEXT DEFAULT '',
+                position INTEGER NOT NULL DEFAULT 0)"""
+        )
+        conn.execute(
+            """CREATE TABLE status_history (
+                id INTEGER PRIMARY KEY AUTOINCREMENT, item_id INTEGER NOT NULL,
+                event_type TEXT NOT NULL DEFAULT 'status',
+                old_value TEXT DEFAULT '', new_value TEXT DEFAULT '',
+                occurred TEXT NOT NULL)"""
+        )
+        ids = []
+        for i in range(n_items):
+            cur = conn.execute("INSERT INTO status_items (name) VALUES (?)", [f"Item{i}"])
+            ids.append(cur.lastrowid)
+        conn.commit()
+        conn.close()
+        return ids
+
+    def test_record_history_keeps_other_items(self, A, tmp_path, monkeypatch):
+        """statuspage.db.record_history: updating item A must not delete
+        item B's rows."""
+        import statuspage.config as config_mod
+        monkeypatch.setattr(config_mod, "_load_runtime", lambda: {})
+        monkeypatch.setattr(config_mod, "_save_runtime", lambda rt: None)
+        from statuspage.db import record_history
+
+        ids = self._make_db(tmp_path / "prune.db")
+        a, b = ids[0], ids[1]
+        conn = sqlite3.connect(str(tmp_path / "prune.db"))
+        conn.row_factory = sqlite3.Row
+        for i in range(3):
+            record_history(conn, a, "status", "green", "red")
+        record_history(conn, b, "status", "green", "degraded")
+        ca = conn.execute(
+            "SELECT COUNT(*) FROM status_history WHERE item_id = ?", [a]
+        ).fetchone()[0]
+        cb = conn.execute(
+            "SELECT COUNT(*) FROM status_history WHERE item_id = ?", [b]
+        ).fetchone()[0]
+        conn.close()
+        assert ca == 3, f"item A rows lost: {ca}"
+        assert cb == 1, f"item B rows wiped by item A's prune: {cb}"
+
+    def test_set_health_status_keeps_other_items(self, A, tmp_path, monkeypatch):
+        """healthcheck._set_health_status: same property via the worker path."""
+        import healthcheck as hc
+
+        ids = self._make_db(tmp_path / "prune2.db")
+        base = tmp_path / "hc_prune"
+        (base / "instance").mkdir(parents=True, exist_ok=True)
+        cfg = base / "config.yaml"
+        cfg.write_text(yaml.dump({"healthchecks": {}}))
+
+        monkeypatch.setattr(hc, "_BASE_DIR", base)
+        monkeypatch.setattr(hc, "_DB_PATH", tmp_path / "prune2.db")
+        monkeypatch.setattr(hc, "_CONFIG_PATH", cfg)
+        monkeypatch.setattr(hc, "_LOAD_CONFIG", lambda: yaml.safe_load(cfg.read_text()))
+
+        hc._set_health_status("Item0", "red")
+        hc._set_health_status("Item1", "degraded")
+        conn = sqlite3.connect(str(tmp_path / "prune2.db"))
+        c0 = conn.execute(
+            "SELECT COUNT(*) FROM status_history WHERE item_id = ?", [ids[0]]
+        ).fetchone()[0]
+        c1 = conn.execute(
+            "SELECT COUNT(*) FROM status_history WHERE item_id = ?", [ids[1]]
+        ).fetchone()[0]
+        conn.close()
+        assert c0 == 1, f"Item0 rows lost: {c0}"
+        assert c1 == 1, f"Item1 rows wiped by Item0's prune: {c1}"
 

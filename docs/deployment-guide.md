@@ -175,7 +175,7 @@ If you cannot use `install.sh`, here is a complete manual configuration for Ubun
 sudo apt update && sudo apt install -y python3 python3-venv gunicorn curl iputils-ping
 ```
 
-> `curl` and `ping` are required at runtime for the healthcheck worker (curl/ping/tcp/rss check types use the CLI binaries directly). Without them those healthchecks fail with "command not found" and the item stays degraded/red.
+> `curl` and `ping` are required at runtime for the healthcheck worker (curl/ping/tcp/soap check types use the CLI binaries directly). Without them those healthchecks fail with "command not found" and the item stays degraded/red.
 
 ### Step 2 — Clone and setup the application
 ```bash

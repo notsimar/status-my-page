@@ -44,9 +44,6 @@ from statuspage.db import init_db
 from statuspage.healthcheck import configure_healthcheck_module, start_healthchecks
 from statuspage.routes import (
     status_page,
-    feed_xml,
-    api_rss_status,
-    api_rss_toggle,
     api_slack_status,
     api_slack_update,
     api_settings_status,
@@ -216,10 +213,6 @@ def security_headers(response):
 
 # ── Routes ─────────────────────────────────────────────────────────
 app.add_url_rule("/", "status_page", status_page)
-app.add_url_rule("/feed.xml", "feed_xml", feed_xml)
-app.add_url_rule("/rss", "feed_xml_alias", feed_xml, methods=["GET"])
-app.add_url_rule("/api/rss", "api_rss_status", api_rss_status, methods=["GET"])
-app.add_url_rule("/api/rss", "api_rss_toggle", api_rss_toggle, methods=["POST"])
 app.add_url_rule("/api/slack", "api_slack_status", api_slack_status, methods=["GET"])
 app.add_url_rule("/api/slack", "api_slack_update", api_slack_update, methods=["POST"])
 app.add_url_rule("/api/settings", "api_settings_status", api_settings_status, methods=["GET"])

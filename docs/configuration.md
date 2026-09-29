@@ -96,30 +96,14 @@ settings:
 | `healthchecks_enabled` | Enable background execution of automated healthchecks | `true` |
 
 
-#### `rss` (optional)
-- **Type:** Dictionary
-- **Purpose:** Controls the public status RSS feed at `GET /feed.xml`.
-- **Keys:**
-
-| Key | Description | Default |
-|---|---|---|
-| `enabled` | Toggle the feed endpoint | `true` |
-| `title` | Feed `<title>` (max 64 chars) | `Application Status` |
-| `max_items` | Max history entries in the feed | `50` |
-
-The feed is generated on demand from `status_history` status-change rows
-(admin toggles and healthcheck flips both qualify), so `lastBuildDate` and the
-newest `<item>` always advance the instant a status changes.
-
 #### `healthchecks` (optional)
 - **Type:** Dictionary keyed by service name
-- **Purpose:** Automated background health checking via HTTP (`curl`), ICMP (`ping`), TCP, SOAP endpoints, or vendor RSS/Atom status feeds.
+- **Purpose:** Automated background health checking via HTTP (`curl`), ICMP (`ping`), TCP, and SOAP endpoints.
 - **Supported types:**
   - `curl` (default): Performs an HTTP/HTTPS GET request using `curl`.
   - `ping` / `icmp`: Performs ICMP ping check using `ping -c 1`.
   - `tcp`: TCP port connectivity check (`host` + `port`).
   - `soap`: POSTs a SOAP XML payload via `curl` and optionally validates the response body against an expected string.
-  - `rss`: Fetches an RSS/Atom status feed and maps entry keywords to status (see below). **Never auto-detected** — a bare `url` always means `curl`; set `type: rss` explicitly.
 
 **Example:**
 ```yaml
@@ -168,41 +152,6 @@ healthchecks:
 | `failure_keyword` | String that flags OUTAGE/RED if present in the response body (case-insensitive) | *(none)* |
 | `degraded_keyword` | String that flags DEGRADED/YELLOW if present in the response body (case-insensitive) | *(none)* |
 | `service` | Optional target dashboard service to update (defaults to check name if omitted) | *(check name)* |
-
-**RSS feed options:**
-
-| Key | Description | Default |
-|---|---|---|
-| `url` | REQUIRED; the RSS/Atom feed URL (http/https only) | — |
-| `keywords.red` | Marker phrases that flip the item **red immediately** (no retry ladder) | *(empty in YAML; admin panel create applies `outage`, `down`, `major issue`, `critical` when omitted)* |
-| `keywords.degraded` | Marker phrases that flip the item **degraded** | *(empty in YAML; admin panel create applies `degraded`, `partial`, `minor`, `investigating` when omitted)* |
-| `interval` | Seconds between feed polls | `60` |
-| `timeout` | Fetch timeout in seconds | `10` |
-| `retries` | Consecutive **fetch-failure** retries before degraded/red | `2` |
-
-The worker fetches the feed (`curl`), parses it with stdlib ElementTree
-(first 20 entries, 512 KB body cap, namespace-agnostic `<item>`/`<entry>`),
-and scans entry titles + descriptions/summaries case-insensitively for the
-keywords. Precedence: any `red` keyword → red; else any `degraded` keyword →
-degraded; clean feed → green. If the feed itself can't be fetched, the normal
-retry ladder applies (degraded → red). With no keywords configured, only fetch
-failures change status.
-
-**Example:**
-```yaml
-healthchecks:
-  Google Workspace:
-    type: rss
-    url: https://www.google.com/appsstatus/dashboard/en/feed.atom
-    keywords:
-      red: [outage, major issue]
-      degraded: [degraded, minor, investigating]
-    interval: 60
-    timeout: 30
-    retries: 2
-```
-
-> Use the vendor's **feed URL**, not the dashboard page URL. A plain HTML page parses as "not well-formed XML" and reads as a fetch failure every poll, not as "all clear".
 
 ---
 
@@ -310,7 +259,7 @@ immediately.
 
 ## 4. State Management & Persistence
 
-State (items, statuses, notes, positions, history) is maintained exclusively within SQLite (`instance/status.db`). `config.yaml` is the provisioning input for service items, server settings, and initial healthcheck definitions. Its `healthchecks:`, `rss:`, and `settings:` sections are also maintained at runtime by the admin API — each write is atomic (temp file + `os.replace`) with automatic backup rotation (`.bak1`–`.bak5`), and reads always happen from disk so changes take effect without a restart.
+State (items, statuses, notes, positions, history) is maintained exclusively within SQLite (`instance/status.db`). `config.yaml` is the provisioning input for service items, server settings, and initial healthcheck definitions. Its `healthchecks:` and `settings:` sections are also maintained at runtime by the admin API — each write is atomic (temp file + `os.replace`) with automatic backup rotation (`.bak1`–`.bak5`), and reads always happen from disk so changes take effect without a restart.
 
 ### How State Works
 

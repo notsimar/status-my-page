@@ -15,10 +15,6 @@ _base:
     port: 8920
     secret_key_env: STATUS_SECRET_KEY
 healthchecks: {}
-rss:
-  enabled: false
-  max_items: 50
-  title: Application Status
 settings:
   healthchecks_enabled: false
 slack:

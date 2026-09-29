@@ -109,32 +109,6 @@ healthcheck flips) and note updates only; renames/adds/deletes are not recorded.
 
 **Status Codes:** `200 OK` | `404 Not Found` (item_id doesn't exist)
 
-### GET `/feed.xml` (alias: `/rss`) — Status RSS Feed
-
-Public read. Returns an RSS 2.0 feed of status changes, generated **on demand** from `status_history` so `lastBuildDate` and the newest `<item>` advance the instant a status changes (admin toggle **or** an automatic healthcheck flip). Only status-change events are surfaced — notes/renames are filtered out. Configurable via the `rss:` config section (`enabled`, `title`, `max_items`).
-
-**Request:** None
-**Response:** `application/rss+xml` document
-```xml
-<?xml version="1.0" encoding="UTF-8"?>
-<rss version="2.0">
-  <channel>
-    <title>Application Status</title>
-    <link>http://localhost:8920/</link>
-    <description>Status change timeline</description>
-    <lastBuildDate>Mon, 17 Aug 2026 12:00:00 -0000</lastBuildDate>
-    <item>
-      <title>Slack: Operational → Degraded</title>
-      <description>Slack status changed from Operational to Degraded</description>
-      <pubDate>Mon, 17 Aug 2026 11:59:40 -0000</pubDate>
-    </item>
-  </channel>
-</rss>
-```
-**Headers:** `Cache-Control: no-cache, no-store, must-revalidate`
-
-**Status Codes:** `200 OK` | `404 Not Found` (feed disabled via `rss: {enabled: false}`)
-
 ### GET `/api/healthchecks` — List Configured Healthchecks
 
 Public read, but **redacted** for non-admins: probe targets (url, host, port,
@@ -146,33 +120,15 @@ see only `name`, `type`, `interval`, `timeout`, `retries`, and optional
 **Response Body (non-admin):**
 ```json
 {
-  "Google workspace": {
-    "type": "rss",
+  "Web Server": {
+    "type": "curl",
     "interval": 60,
-    "timeout": 30,
-    "retries": 2
+    "timeout": 5
   }
 }
 ```
 
 **Status Codes:** `200 OK` (empty object `{}` when healthchecks are disabled via `STATUS_DISABLE_HEALTHCHECKS`)
-
-### GET `/api/rss` — Feed Metadata
-
-Public read. Returns feed availability + metadata so the UI can render the feed link and the admin panel can show current state without a second round trip.
-
-**Request:** None
-**Response Body:**
-```json
-{
-  "enabled": true,
-  "title": "Application Status",
-  "max_items": 50,
-  "url": "http://localhost:8920/feed.xml"
-}
-```
-
-**Status Codes:** `200 OK`
 
 ### GET `/auth-check` — Session Validation
 
@@ -273,7 +229,7 @@ Where status values: `green` | `yellow` | `red`
 
 ### POST `/api/notes/<item_id>` — Update Notes Text
 
-Saves or updates freeform note text for a specific service. The change is recorded in `status_history` and appears in the public `/feed.xml` on the next feed fetch.
+Saves or updates freeform note text for a specific service. The change is recorded in `status_history` and appears in the per-service history timeline.
 
 **Request Parameters:**
 - `item_id` (path): Integer ID of the service
@@ -391,36 +347,33 @@ Where keys are item IDs (strings) and values are zero-based integer positions.
 
 ### POST `/api/healthchecks` — Create Healthcheck
 
-Registers a background healthcheck for a service. `type` is one of `curl` (default), `ping`, `tcp`, `soap`, `rss`; when omitted it is auto-detected from the payload (`host`+`port`→`tcp`, `host`→`ping`, `url`→`curl`, `soap_action`/`body`→`soap`) — a bare `url` is never treated as `rss`. Numeric fields are bound-checked (`interval` 1–3600, `timeout` 1–300, `retries` 1–10).
+Registers a background healthcheck for a service. `type` is one of `curl` (default), `ping`, `tcp`, `soap`; when omitted it is auto-detected from the payload (`host`+`port`→`tcp`, `host`→`ping`, `url`→`curl` or `soap`). Numeric fields are bound-checked (`interval` 1–3600, `timeout` 1–300, `retries` 1–10).
 
-**Request Body (rss example):**
+**Request Body:**
 ```json
 {
-  "name": "Google workspace",
-  "type": "rss",
-  "url": "https://www.google.com/appsstatus/dashboard/en/feed.atom",
-  "keywords": {
-    "red": ["major issue", "major outage", "ongoing"],
-    "degraded": ["partial", "minor", "investigating", "experiencing issues"]
-  },
+  "name": "Web Server",
+  "type": "curl",
+  "url": "https://example.com/healthz",
+  "healthy_codes": [200],
   "interval": 60,
   "timeout": 10,
   "retries": 2
 }
 ```
-Other types: `curl`/`soap` take `url` (+ `soap_action`/`body`/`expected_string`/`healthy_codes` for soap); `ping`/`tcp` take `host` (+ `port` for tcp).
+Other types: `soap` takes `url` (+ `soap_action`/`body`/`expected_string`/`healthy_codes`); `ping`/`tcp` take `host` (+ `port` for tcp).
 
 **Response Body:**
 ```json
-{ "ok": true, "name": "Google workspace", "config": { "...": "full stored config" } }
+{ "ok": true, "name": "Web Server", "config": { "...": "full stored config" } }
 ```
-**Status Codes:** `200 OK` | `400 Bad Request` (invalid type/url/host/keywords/empty target) | `409 Conflict` (name already exists) | `403`/`429`
+**Status Codes:** `200 OK` | `400 Bad Request` (invalid type/url/host/empty target) | `409 Conflict` (name already exists) | `403`/`429`
 
 ### PUT `/api/healthchecks/<name>` — Update Healthcheck
 
 Partial-field merge by service name. **A `type` change is a full-replace** — old-type fields are dropped and only `interval`/`timeout`/`retries` survive the swap. Absent fields keep their current value.
 
-**Request Body:** any subset of create fields (e.g. `{"keywords": {...}}`, `{"timeout": 20}`).
+**Request Body:** any subset of create fields (e.g. `{"failure_keyword": "Slow"}`, `{"timeout": 20}`).
 **Response Body:** `{ "ok": true, "name": "...", "config": { "...": "merged config" } }`
 **Status Codes:** `200 OK` | `400 Bad Request` | `404 Not Found` (name unknown) | `403`/`429`
 
@@ -436,8 +389,8 @@ Runs every configured check **once** immediately (no worker, no persistence side
 **Response Body:**
 ```json
 {
-  "Google workspace": {
-    "type": "rss",
+  "Web Server": {
+    "type": "curl",
     "url": "...",
     "status_code": 200,
     "result": "green",
@@ -446,14 +399,6 @@ Runs every configured check **once** immediately (no worker, no persistence side
 }
 ```
 **Status Codes:** `200 OK` | `403`/`429`
-
-### POST `/api/rss` — Toggle Status Feed
-
-Enables/disables the public `/feed.xml` status feed. Persists to `config.yaml` `rss: {enabled: ...}` while preserving other rss keys.
-
-**Request Body:** `{ "enabled": true }`
-**Response Body:** `{ "ok": true, "enabled": true }`
-**Status Codes:** `200 OK` | `400 Bad Request` (missing/non-bool `enabled`) | `403`/`429`
 
 ### GET `/api/export/static` — Export Standalone Static Page
 

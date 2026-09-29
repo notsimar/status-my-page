@@ -4,8 +4,8 @@ Handles loading, saving, and backup rotation of config.yaml.
 
 Migration consolidation:
   The ``_base`` section migration logic that previously lived in duplicate across
-  ``_save_section``, ``_save_healthchecks``, ``_save_slack``, ``_save_settings``,
-  and ``_save_rss`` has been consolidated into two helper functions:
+  ``_save_section``, ``_save_healthchecks``, ``_save_slack``, and ``_save_settings``
+  has been consolidated into two helper functions:
 
   - ``_migrate_config_section(cfg)``  — moves ``admin``/``server`` into ``_base``
   - ``_write_config_atomic(path, cfg)``  — atomic write with permission guard
@@ -38,8 +38,7 @@ def _migrate_config_section(cfg: dict) -> dict:
     """Ensure ``admin``/``server`` sections live under ``_base``.
 
     This consolidates migration logic that previously lived in duplicate across
-    ``_save_section``, ``_save_healthchecks``, ``_save_slack``, ``_save_settings``,
-    and ``_save_rss``.
+    ``_save_section``, ``_save_healthchecks``, ``_save_slack``, and ``_save_settings``.
 
     Returns a *new* dict; the caller is responsible for writing it back
     atomically.
@@ -390,21 +389,6 @@ def _save_healthchecks(healthchecks: dict) -> None:
 
         # 4. Persist using central atomic write (includes backup rotation)
         _write_config_atomic(CONFIG_PATH, cfg_data)
-
-
-def _load_rss() -> dict:
-    """Return raw rss section from config.yaml ({} when absent)."""
-    data = load_config()
-    sec = data.get("rss")
-    return sec if isinstance(sec, dict) else {}
-
-
-def _save_rss(rss: dict) -> None:
-    """Atomically write rss section into config.yaml with backup rotation.
-
-    Uses the central migration + atomic write helpers.
-    """
-    _save_section("rss", rss)
 
 
 def _load_settings() -> dict:

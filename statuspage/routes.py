@@ -13,7 +13,6 @@ from statuspage.auth import (
     require_admin,
     get_csrf,
 )
-from statuspage.db import get_connection
 from statuspage.healthcheck import (
     get_configured_healthchecks,
     run_healthchecks_once,
@@ -32,10 +31,9 @@ from statuspage.services import (
 )
 from statuspage.config import (
     HEALTHCHECKS_CFG_LOCK,
-    _load_healthchecks, _save_healthchecks, _load_rss, _save_rss,
+    _load_healthchecks, _save_healthchecks,
     _load_settings, _save_settings, history_enabled, healthchecks_enabled,
 )
-from statuspage import rss as rss_mod
 from statuspage import slack as slack_mod
 from statuspage.config import _save_slack
 import re
@@ -53,40 +51,6 @@ def status_page():
         "index.html", items=items, session_admin=is_admin, csrf_token=csrf,
         history_enabled=history_enabled(), healthchecks_enabled=healthchecks_enabled(), logo_url=get_logo_url()
     )
-
-
-def feed_xml():
-    """RSS 2.0 status-change feed. Public read.
-
-    Generated on demand from status_history so it always reflects the live
-    DB and the newest <item> / lastBuildDate advance when a status changes.
-    """
-    from flask import Response, abort
-
-    if not rss_mod.is_rss_enabled():
-        abort(404)
-
-    with get_connection() as db:
-        xml = rss_mod.build_feed_xml(db, base_url=request.host_url)
-
-    resp = Response(xml, mimetype="application/rss+xml; charset=utf-8")
-    resp.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
-    return resp
-
-
-def api_rss_status():
-    """Public: feed availability + metadata for the UI.
-
-    Returns feed URL / enabled so non-admin visitors can see the link and so
-    the admin panel can render the current state without a second round trip.
-    """
-    conf = rss_mod.get_rss_config()
-    return jsonify({
-        "enabled": conf["enabled"],
-        "title": conf["title"],
-        "max_items": conf["max_items"],
-        "url": request.host_url.rstrip("/") + "/feed.xml",
-    })
 
 
 def api_history(item_id: int):
@@ -420,43 +384,13 @@ def api_reorder():
 
 # ── Healthcheck Admin Routes ────────────────────────────────────────
 
-VALID_HC_TYPES = ["curl", "ping", "tcp", "soap", "rss"]
+VALID_HC_TYPES = ["curl", "ping", "tcp", "soap"]
 # Numeric bounds: (field, min, max) for admin-supplied tuning values
 HC_NUMERIC_BOUNDS = [
     ("interval", 1, 3600),
     ("timeout", 1, 300),
     ("retries", 1, 10),
 ]
-
-
-def _validate_rss_keywords(raw) -> tuple[dict[str, list[str]] | None, str | None]:
-    """Sanitize rss keywords input.
-
-    Returns (keywords, error). keywords is None when the input was absent;
-    the result always has "red"/"degraded" keys with lower-case word lists
-    (mirrors _parse_healthchecks). Non-dict or malformed entries are
-    rejected with an error for the create endpoint; individual bad words are
-    dropped.
-    """
-    if raw is None:
-        return None, None
-    if not isinstance(raw, dict):
-        return None, "keywords must be an object with red and degraded arrays"
-    out: dict[str, list[str]] = {"red": [], "degraded": []}
-    for level in ("red", "degraded"):
-        val = raw.get(level, [])
-        if isinstance(val, str):
-            val = [val]
-        if not isinstance(val, list):
-            return None, f"keywords.{level} must be an array of strings"
-        for w in val:
-            if w is None:
-                continue
-            w = str(w).strip()
-            if len(w) > 64 or not w:
-                continue
-            out[level].append(w.lower())
-    return out, None
 
 
 def _clean_healthy_codes(raw) -> tuple[list[int] | None, str | None]:
@@ -616,22 +550,6 @@ def api_healthchecks_create():
             return jsonify(error="port must be between 1 and 65535"), 400
         hc_config["port"] = port
 
-    elif check_type == "rss":
-        url, err = _validate_url(data.get("url", ""))
-        if err:
-            return jsonify(error=err), 400
-        hc_config["url"] = url
-        # Default keywords: outage words -> red, performance words -> degraded
-        hc_config["keywords"] = {
-            "red": ["outage", "down", "major issue", "critical"],
-            "degraded": ["degraded", "partial", "minor", "investigating"],
-        }
-        keywords, err = _validate_rss_keywords(data.get("keywords"))
-        if err:
-            return jsonify(error=err), 400
-        if keywords is not None:
-            hc_config["keywords"] = keywords
-
     # Optional target service linking (defaults to check name if omitted)
     service = str(data.get("service", "")).strip()
     if service:
@@ -771,33 +689,13 @@ def _apply_healthchecks_update(name: str, data: dict):
                 return jsonify(error="port must be between 1 and 65535"), 400
             hc_config["port"] = port
 
-    elif new_type == "rss":
-        url = data.get("url")
-        if url is not None:
-            url, err = _validate_url(url)
-            if err:
-                return jsonify(error=err), 400
-            hc_config["url"] = url
-        keywords, err = _validate_rss_keywords(data.get("keywords"))
-        if err:
-            return jsonify(error=err), 400
-        if keywords is not None:
-            # Full replace: both levels are always (re)set from the payload
-            hc_config["keywords"] = keywords
-        elif "keywords" not in hc_config:
-            # Type migration into rss: apply the same defaults as create
-            hc_config["keywords"] = {
-                "red": ["outage", "down", "major issue", "critical"],
-                "degraded": ["degraded", "partial", "minor", "investigating"],
-            }
-
     numeric, err = _validate_numeric_fields(data)
     if err:
         return jsonify(error=err), 400
     hc_config.update(numeric)
 
     # Remove fields no longer relevant for the new type
-    if new_type not in ("curl", "soap", "rss"):
+    if new_type not in ("curl", "soap"):
         for f in ("url", "healthy_codes", "soap_action", "body", "expected_string", "failure_keyword", "degraded_keyword"):
             hc_config.pop(f, None)
     if new_type in ("curl", "soap"):
@@ -807,8 +705,6 @@ def _apply_healthchecks_update(name: str, data: dict):
         hc_config.pop("port", None)
     if new_type not in ("ping", "tcp"):
         hc_config.pop("host", None)
-    if new_type != "rss":
-        hc_config.pop("keywords", None)
 
     # Save
     existing[name] = hc_config
@@ -830,30 +726,6 @@ def api_healthchecks_delete(name: str):
         _save_healthchecks(existing)
 
     return jsonify(ok=True)
-
-
-@require_admin()
-def api_rss_toggle():
-    """Toggle the RSS status feed on/off. Admin only.
-
-    ``POST /api/rss`` with JSON ``{"enabled": bool}``. Persists to config.yaml
-    ``rss: {enabled: ...}`` (preserving other rss keys such as title / max_items).
-    """
-    data = validate_json_data(request.get_json(silent=True))
-    if "enabled" not in data:
-        return jsonify(error="enabled is required"), 400
-    enabled = data.get("enabled")
-    if not isinstance(enabled, bool):
-        return jsonify(error="enabled must be a boolean"), 400
-
-    conf = rss_mod.get_rss_config()
-    conf["enabled"] = enabled
-    # Persist only the stable scalar keys (base_url is derived, never stored).
-    to_save = {k: v for k, v in conf.items() if k != "base_url"}
-    _save_rss(to_save)
-
-    return jsonify(ok=True, enabled=enabled,
-                   url=request.host_url.rstrip("/") + "/feed.xml")
 
 
 @require_admin()

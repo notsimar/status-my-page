@@ -813,7 +813,6 @@ body.admin .btn-history-clear { display: flex; }
 .type-soap    { background: rgba(139, 92, 246, 0.2); color: #8b5cf6; }
 .type-ping    { background: rgba(45, 212, 168, 0.2); color: var(--green); }
 .type-tcp     { background: rgba(251, 191, 36, 0.2); color: var(--yellow); }
-.type-rss     { background: rgba(236, 72, 153, 0.2); color: #ec4899; }
 
 .hc-target {
     font-family: monospace;
@@ -939,30 +938,7 @@ body.admin .btn-history-clear { display: flex; }
     }
 }
 
-/* ── RSS status feed UI ─────────────────────────────────────────── */
-.rss-row {
-    display: flex;
-    align-items: center;
-    gap: 0.6rem;
-    flex-wrap: wrap;
-    margin-top: 1.25rem;
-    padding: 0.6rem 0.8rem;
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    background: rgba(91, 141, 239, 0.05);
-}
-.rss-row.hidden { display: none; }
-.rss-row-label {
-    font-size: 0.85rem;
-    color: var(--text);
-}
-.rss-link {
-    color: var(--accent);
-    text-decoration: none;
-    font-size: 0.85rem;
-    font-weight: 600;
-}
-.rss-link:hover { text-decoration: underline; }
+/* ── Admin status panels (Slack / Settings) ─────────────────────── */
 .rss-url {
     font-size: 0.72rem;
     color: var(--text-muted);
@@ -1048,14 +1024,6 @@ body.admin .btn-history-clear { display: flex; }
 .switch input:focus-visible + label {
     outline: 2px solid var(--accent);
     outline-offset: 2px;
-}
-
-@media (max-width: 640px) {
-    .rss-row {
-        flex-direction: column;
-        align-items: flex-start;
-        gap: 0.4rem;
-    }
 }
 
 /* ── Light theme (user-selectable via html[data-theme='light']) ── */

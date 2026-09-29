@@ -30,8 +30,6 @@ const hcFailureKeyword = document.getElementById('hcFailureKeyword');
 const hcDegradedKeyword = document.getElementById('hcDegradedKeyword');
 const hcHost = document.getElementById('hcHost');
 const hcPort = document.getElementById('hcPort');
-const hcRssKeywordsRed = document.getElementById('hcRssKeywordsRed');
-const hcRssKeywordsDeg = document.getElementById('hcRssKeywordsDeg');
 const hcInterval = document.getElementById('hcInterval');
 const hcTimeout = document.getElementById('hcTimeout');
 const hcRetries = document.getElementById('hcRetries');
@@ -42,7 +40,6 @@ const typeFieldGroups = {
     soap: ['hcUrlRow', 'hcHealthyCodesRow', 'hcSoapActionRow', 'hcBodyRow', 'hcExpectedStringRow', 'hcFailureKeywordRow', 'hcDegradedKeywordRow'],
     ping: ['hcHostRow'],
     tcp: ['hcHostRow', 'hcPortRow'],
-    rss: ['hcUrlRow', 'hcRssKeywordsRow', 'hcRssKeywordsDegRow'],
 };
 
 // ── Helpers ───────────────────────────────────────────────────────
@@ -58,7 +55,7 @@ function hideError() {
 
 function showFieldGroups(type) {
     // Hide all type-specific fields
-    const allFields = ['hcUrlRow', 'hcHealthyCodesRow', 'hcSoapActionRow', 'hcBodyRow', 'hcExpectedStringRow', 'hcFailureKeywordRow', 'hcDegradedKeywordRow', 'hcHostRow', 'hcPortRow', 'hcRssKeywordsRow', 'hcRssKeywordsDegRow'];
+    const allFields = ['hcUrlRow', 'hcHealthyCodesRow', 'hcSoapActionRow', 'hcBodyRow', 'hcExpectedStringRow', 'hcFailureKeywordRow', 'hcDegradedKeywordRow', 'hcHostRow', 'hcPortRow'];
     allFields.forEach(id => {
         const el = document.getElementById(id);
         if (el) el.classList.add('hidden');
@@ -76,7 +73,7 @@ function showFieldGroups(type) {
     const hostInput = document.getElementById('hcHost');
     const portInput = document.getElementById('hcPort');
 
-    if (type === 'curl' || type === 'soap' || type === 'rss') {
+    if (type === 'curl' || type === 'soap') {
         urlInput.required = true;
         hostInput.required = false;
         portInput.required = false;
@@ -93,14 +90,6 @@ function showFieldGroups(type) {
         hostInput.required = false;
         portInput.required = false;
     }
-}
-
-function _splitCsv(text) {
-    return (text || '').split(',').map(s => s.trim()).filter(Boolean);
-}
-
-function _joinCsv(list) {
-    return (list || []).join(', ');
 }
 
 function resetForm() {
@@ -125,16 +114,11 @@ function openModal(mode, data = null) {
         hcService.value = data.service || '';
         hcType.value = data.type || '';
 
-        if (data.type === 'curl' || data.type === 'soap' || data.type === 'rss') {
+        if (data.type === 'curl' || data.type === 'soap') {
             hcUrl.value = data.url || '';
-            if (data.type === 'rss') {
-                hcRssKeywordsRed.value = _joinCsv((data.keywords || {}).red);
-                hcRssKeywordsDeg.value = _joinCsv((data.keywords || {}).degraded);
-            } else {
-                hcHealthyCodes.value = (data.healthy_codes || []).join(', ');
-                hcFailureKeyword.value = data.failure_keyword || '';
-                hcDegradedKeyword.value = data.degraded_keyword || '';
-            }
+            hcHealthyCodes.value = (data.healthy_codes || []).join(', ');
+            hcFailureKeyword.value = data.failure_keyword || '';
+            hcDegradedKeyword.value = data.degraded_keyword || '';
             if (data.type === 'soap') {
                 hcSoapAction.value = data.soap_action || '';
                 hcBody.value = data.body || '';
@@ -170,24 +154,14 @@ function collectFormData() {
     };
     if (service) data.service = service;
 
-    if (type === 'curl' || type === 'soap' || type === 'rss') {
+    if (type === 'curl' || type === 'soap') {
         data.url = hcUrl.value.trim();
-        if (type === 'rss') {
-            const red = _splitCsv(hcRssKeywordsRed.value);
-            const deg = _splitCsv(hcRssKeywordsDeg.value);
-            if (red.length > 0 || deg.length > 0) {
-                data.keywords = {};
-                if (red.length > 0) data.keywords.red = red;
-                if (deg.length > 0) data.keywords.degraded = deg;
-            }
-        } else {
-            const codes = hcHealthyCodes.value.split(',').map(c => parseInt(c.trim(), 10)).filter(c => !isNaN(c));
-            if (codes.length > 0) data.healthy_codes = codes;
-            const fk = hcFailureKeyword.value.trim();
-            if (fk) data.failure_keyword = fk;
-            const dk = hcDegradedKeyword.value.trim();
-            if (dk) data.degraded_keyword = dk;
-        }
+        const codes = hcHealthyCodes.value.split(',').map(c => parseInt(c.trim(), 10)).filter(c => !isNaN(c));
+        if (codes.length > 0) data.healthy_codes = codes;
+        const fk = hcFailureKeyword.value.trim();
+        if (fk) data.failure_keyword = fk;
+        const dk = hcDegradedKeyword.value.trim();
+        if (dk) data.degraded_keyword = dk;
         if (type === 'soap') {
             const sa = hcSoapAction.value.trim();
             if (sa) data.soap_action = sa;
@@ -243,7 +217,7 @@ function renderHealthchecks(checks) {
 
         // Determine target display
         let target = '';
-        if (hc.type === 'curl' || hc.type === 'soap' || hc.type === 'rss') {
+        if (hc.type === 'curl' || hc.type === 'soap') {
             target = hc.url || '';
         } else if (hc.type === 'ping') {
             target = hc.host || '';
@@ -317,7 +291,7 @@ if (healthcheckForm) {
         if (!data.type) { showError('Type is required'); return; }
 
         // Type-specific validation
-        if (data.type === 'curl' || data.type === 'soap' || data.type === 'rss') {
+        if (data.type === 'curl' || data.type === 'soap') {
             if (!data.url) { showError('URL is required'); return; }
             try { new URL(data.url); } catch { showError('Invalid URL'); return; }
         } else if (data.type === 'ping') {

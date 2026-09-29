@@ -27,7 +27,7 @@ statuspage/
   healthcheck.py          Module bridge (`configure_healthcheck`, thread start)
   _healthcheck_impl.py    Actual healthcheck worker + probes
   logging_setup.py        Request/app logging
-  rss.py, slack.py        Sub-modules
+  slack.py                Sub-modules
 input_filter.py            Centralized input validation
 constants.py              Magic numbers / defaults
 ```

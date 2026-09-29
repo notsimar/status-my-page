@@ -87,8 +87,6 @@ from healthcheck import (  # noqa: F401,E402  (explicit for linters)
     HEALTHCHECK_INTERVAL_DEFAULT,
     HEALTHCHECK_RETRIES_DEFAULT,
     HEALTHCHECK_TIMEOUT_DEFAULT,
-    RSS_MAX_BYTES,
-    RSS_MAX_ITEMS,
     _BASE_DIR,
     _CONFIG_PATH,
     _DB_PATH,
@@ -100,7 +98,6 @@ from healthcheck import (  # noqa: F401,E402  (explicit for linters)
     _parse_healthchecks,
     _run_curl_check,
     _run_ping_check,
-    _run_rss_feed_check,
     _run_soap_check,
     _run_tcp_check,
     _safe_host,
@@ -108,6 +105,5 @@ from healthcheck import (  # noqa: F401,E402  (explicit for linters)
     _safe_url,
     _set_health_status,
     configure_healthcheck,
-    feed_treats_as_unfetchable,
     severity_from_failures,
 )

@@ -4,7 +4,6 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Status</title>
-    <link rel="alternate" type="application/rss+xml" title="Status feed" href="/feed.xml">
     <script>
         /* Apply the saved theme before first paint so there is no dark→light flash.
            Dark is the default; 'light' is only set by an explicit user choice. */
@@ -58,13 +57,6 @@
             {% endfor %}
         </div>
 
-        <!-- RSS feed link (public read; hidden by JS when the feed is disabled) -->
-        <div class="rss-row hidden" id="rssRow">
-            <span class="rss-row-label" title="Subscribers are notified when any service's status changes">📡 Status feed — updates on every status change</span>
-            <a id="rssLink" class="rss-link" href="/feed.xml">Subscribe (RSS)</a>
-            <code id="rssUrl" class="rss-url">/feed.xml</code>
-        </div>
-
     {% if session_admin %}
     <div class="admin-footer">
         <form id="addItemForm" class="add-item-form">
@@ -99,19 +91,6 @@
                 <tbody id="healthcheckTbody"></tbody>
             </table>
             <div id="healthcheckEmpty" class="empty-state hidden">No healthchecks configured. Click + Add Healthcheck to create one.</div>
-        </div>
-    </div>
-
-    <!-- RSS Feed Admin Panel -->
-    <div class="admin-section" id="rssAdmin">
-        <h2 class="admin-section-title">Status Feed (RSS)</h2>
-        <div class="rss-admin-row">
-            <div class="switch" title="Publish an RSS feed that gets a new entry every time a service changes status">
-                <input type="checkbox" id="rssEnabled">
-                <label for="rssEnabled"></label>
-            </div>
-            <span id="rssState" class="rss-state">—</span>
-            <code id="rssAdminUrl" class="rss-url">/feed.xml</code>
         </div>
     </div>
 
@@ -228,7 +207,6 @@
                         <option value="ping">ICMP Ping</option>
                         <option value="tcp">TCP Port</option>
                         <option value="soap">SOAP</option>
-                        <option value="rss">RSS Feed</option>
                     </select>
                 </div>
                 
@@ -274,19 +252,6 @@
                                     <small class="help-text">Optional. If found in response body, check marks item DEGRADED (case-insensitive).</small>
                                 </div>
                 
-                <!-- rss fields -->
-                <div id="hcRssKeywordsRow" class="form-row hc-type-field hidden">
-                    <label for="hcRssKeywordsRed">Red Keywords (comma-separated)</label>
-                    <input type="text" id="hcRssKeywordsRed" placeholder="outage, down, major issue, critical" spellcheck="true">
-                    <small class="help-text">Feed entry text containing any of these → item goes red</small>
-                </div>
-
-                <div id="hcRssKeywordsDegRow" class="form-row hc-type-field hidden">
-                    <label for="hcRssKeywordsDeg">Degraded Keywords (comma-separated)</label>
-                    <input type="text" id="hcRssKeywordsDeg" placeholder="degraded, partial, minor" spellcheck="true">
-                    <small class="help-text">Feed entry text containing any of these → item goes degraded</small>
-                </div>
-
                 <!-- ping/tcp fields -->
                 <div id="hcHostRow" class="form-row hc-type-field hidden">
                     <label for="hcHost">Host / IP <span class="required">*</span></label>
@@ -333,7 +298,6 @@
     <script src="/static/js/ux.js"></script>
     <script src="/static/js/app.js"></script>
     <script src="/static/js/healthchecks.js"></script>
-    <script src="/static/js/rss.js"></script>
     <script src="/static/js/slack.js"></script>
     <script>
         // Drag-and-drop reordering for admin items

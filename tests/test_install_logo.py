@@ -22,7 +22,7 @@ def _make_deploy(tmp_path: Path) -> Path:
     (deploy / "config.yaml").write_text(
         "items:\n- SvcA\n- SvcB\n"
         "_base:\n  admin:\n    user: admin\n"
-        "rss:\n  enabled: false\n"
+        "slack:\n  enabled: false\n"
     )
     (deploy / "restart.sh").write_text("#!/usr/bin/env bash\n")
     (deploy / "restart.sh").chmod(0o755)
@@ -71,7 +71,7 @@ class TestSingleLogoMode:
         assert cfg["logo"]["path"] == "logos/light-logo.png"
 
     def test_config_preserves_other_sections(self, tmp_path):
-        """Existing items/_base/rss sections must survive the logo write."""
+        """Existing items/_base/slack sections must survive the logo write."""
         deploy = _make_deploy(tmp_path)
         logo = _make_logo(tmp_path)
 
@@ -81,7 +81,7 @@ class TestSingleLogoMode:
         cfg = yaml.safe_load((deploy / "config.yaml").read_text())
         assert cfg["items"] == ["SvcA", "SvcB"]
         assert cfg["_base"]["admin"]["user"] == "admin"
-        assert cfg["rss"] == {"enabled": False}
+        assert cfg["slack"] == {"enabled": False}
 
     def test_non_png_extension_preserved(self, tmp_path):
         deploy = _make_deploy(tmp_path)

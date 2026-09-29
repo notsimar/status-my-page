@@ -67,9 +67,9 @@ MC/DC structural tests are located in three files:
 - **Isolation**: Session/function-scoped fixtures repoint `CONFIG_PATH` and `DB_PATH` to temporary directories, preventing tests from mutating the real environment.
 - **State Mutation**: For rate-limit testing ($\text{C}_3$), we directly mutate `_mutation_rates` to simulate a high-traffic IP without 60+ real requests.
 - **Contexts**: All DB calls wrapped in `app.test_request_context()` for Flask's `g` object.
-- **Healthcheck decisions**: `_run_rss_feed_check` and its siblings are pure over the curl output string, so `subprocess.run` is monkeypatched to a fixed stdout — each condition is flipped in exactly one test with no network access.
+- **Healthcheck decisions**: `_run_curl_check` and its siblings are pure over the curl output string, so `subprocess.run` is monkeypatched to a fixed stdout — each condition is flipped in exactly one test with no network access.
 
-## Healthcheck Decision Proofs (D_hc1–D_hc11)
+## Healthcheck Decision Proofs (D_hc1–D_hc7)
 
 Proven in `tests/test_healthcheck_mc_dc.py` against the pure parsing/dispatch functions (no network, no DB — `subprocess.run` and config are monkeypatched per test):
 
@@ -80,10 +80,6 @@ Proven in `tests/test_healthcheck_mc_dc.py` against the pure parsing/dispatch fu
 | D_hc3: TypeAutoDetection | `_impl._parse_healthchecks` | soap → tcp → ping → curl elif chain | 6 |
 | D_hc5: TcpValidation | `_impl._parse_healthchecks` (tcp) | `not host or not isinstance(host, str) or not _safe_host(host) or port not 1..65535` | 8 |
 | D_hc7: SoapValidation | `_impl._parse_healthchecks` (soap) | `not url or not isinstance(url, str) or not url.strip() or not _safe_url(url.strip())` | 4 |
-| D_hc8: RssResponseGate | `_impl._run_rss_feed_check` | `"\n" in stdout and code.isdigit() and 1≤code≤599 and code==200 and no ET.ParseError` | 7 |
-| D_hc9: RssKeywordPrecedence | `_impl._run_rss_feed_check` | `red set & match → red; degraded set & match → degraded; else green` (red precedence) | 6 |
-| D_hc10: RssUrlGuard | `_impl._parse_healthchecks` (rss) | `not url or not isinstance(url, str) or not url.strip() or not _safe_url(...)` | 5 |
-| D_hc11: RssEntryFilter | `_impl._run_rss_feed_check` | tag in `item`/`entry` **and** local-name in `title`/`description`/`summary` | 3 |
 
 Plus 2 worker single-instance lock tests (fcntl `LOCK_EX | LOCK_NB`).
 

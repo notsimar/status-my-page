@@ -34,10 +34,6 @@ Prove that every guard condition in compound boolean expressions **independently
 | D_hc3: TypeAutoDetection | _healthcheck_impl.py L144 | soap→tcp→ping→curl inference chain | Test_Dhc3_TypeAutoDetection (6 tests) | Full MC/DC |
 | D_hc5: TcpValidation | _healthcheck_impl.py L188 | host type + `_safe_host` + port range | Test_Dhc5_TcpValidation (8 tests) | Full MC/DC |
 | D_hc7: SoapResultGate | _healthcheck_impl.py L323 | `code in healthy_codes and expected in body` | Test_Dhc7_SoapResultGate (4 tests) | Full MC/DC |
-| D_hc8: RssResponseGate | _healthcheck_impl.py L447 | `\n` in stdout → isdigit → 1≤code≤599 → code==200 → no ParseError | Test_Dhc8_RssResponseGate (7 tests) | Full MC/DC |
-| D_hc9: RssKeywordPrecedence | _healthcheck_impl.py L479 | `(red set & match) → red; (deg set & match) → deg; else green` | Test_Dhc9_RssKeywordPrecedence (6 tests) | Full MC/DC |
-| D_hc10: RssUrlGuard | _healthcheck_impl.py L213 | `not url or not str or not url.strip() or not _safe_url` | Test_Dhc10_RssUrlGuard (5 tests) | Full MC/DC |
-| D_hc11: RssEntryFilter | _healthcheck_impl.py L468 | item/entry tag + child tag local-name filter | Test_Dhc11_RssEntryFilter (3 tests) | Full MC/DC |
 | D8: SlackEnqueueGate | statuspage/slack.py | `not enabled or not webhook_url` | Test_D8_SlackEnqueueGate (4 tests) | Full MC/DC |
 | D9: CsrfMethodGate | statuspage/auth.py | `require_csrf and method not in (GET,HEAD,OPTIONS)` | Test_D9_CsrfMethodGate (4 tests) | Full MC/DC |
 | D10: SlackFlushGate | statuspage/slack.py | `enabled` / `webhook_url` / delivery-ok | Test_D10_SlackFlushGate (4 tests) | Full MC/DC |
@@ -79,16 +75,12 @@ Note: the module enables the (default-off) history feature via the `_history_on`
 - Worker thread: no-op when unconfigured, _set_health_status DB mutations
 - **Exception paths (17 tests):** TimeoutExpired, FileNotFoundError, OSError for ping/curl/soap; empty stdout, no newline, non-digit status codes, out-of-range codes, non-whitelisted codes, expected_string missing/found
 
-**test_healthcheck_mc_dc.py (53 tests):**
+**test_healthcheck_mc_dc.py (32 tests):**
 - MC/DC for D_hc1 (health result gate) — 4 tests
 - MC/DC for D_hc2 (URL sanitisation) — 5 tests
 - MC/DC for D_hc3 (type auto-detection chain) — 6 tests
 - MC/DC for D_hc5 (TCP host/port validation) — 8 tests
 - MC/DC for D_hc7 (SOAP result gate) — 4 tests
-- MC/DC for D_hc8 (RSS response gate: 5-condition curl-output chain) — 7 tests
-- MC/DC for D_hc9 (RSS keyword precedence red→degraded→green) — 6 tests
-- MC/DC for D_hc10 (RSS url parse guard, explicit `type: rss`) — 5 tests
-- MC/DC for D_hc11 (RSS item/entry tag filter scope) — 3 tests
 - MC/DC for D_hc12 (healthchecks_enabled worker-pause switch) — 3 tests
 - Worker file lock tests (fcntl) — 2 tests
 
@@ -99,11 +91,9 @@ overall badge, static assets, `/auth-check`, login, unauthenticated mutation
 → 403, full green→degraded→red→green toggle cycle, notes API). Needs a
 running server plus `HEALTH_PASS` set (in the environment or `.env`).
 
-### Healthcheck Admin CRUD + RSS Feed — `tests/test_healthcheck_admin.py` + `tests/test_rss_feed.py` + `tests/test_rss_healthcheck.py`
+### Healthcheck Admin CRUD — `tests/test_healthcheck_admin.py`
 
-- **test_healthcheck_admin.py (84 tests)**: Full admin CRUD for the healthchecks map — `POST /api/healthchecks` (create, all 5 types incl. `rss`), `GET /api/healthchecks` (list, redacted for non-admins), `PUT /api/healthchecks/<name>` (update: partial field merge or full type migration incl. into/out of `rss`), `DELETE /api/healthchecks/<name>`; validation rejects (unknown type, missing/bad url, bad numeric fields, malformed `keywords`, duplicate name 409, 404 for missing name). Runs against a fully isolated temp app (temp DB, temp config.yaml, patched `CONFIG_PATH`/`DB_PATH`) so it never touches the live server.
-- **test_rss_feed.py (26 tests)**: The public status feed `GET /feed.xml` — XML well-formedness, `<lastBuildDate>`/`<pubDate>` advance on status change, only status events surfaced (notes/rename filtered), `rss: {enabled: false}` → 404, admin toggle `POST /api/rss`, title/max_items clamping, empty-history feed shape.
-- **test_rss_healthcheck.py (20 tests)**: The `rss` healthcheck type end-to-end — a real local HTTP server serves synthetic feeds; parse cases (RSS 2.0 `<item>`, Atom `<entry>` with default namespace, malformed XML → fetch failure); runtime keyword mapping (red beats degraded, case-insensitive, description+summary scanned, no-keyword feeds); feed-shape edge cases (empty feed → green, entries past the 20-entry cap not scanned, feed >512 KB → fetch failure); one-shot `run_healthchecks_once` result shape; and a full **E2E worker test** that points a live worker thread at a mutable local feed and asserts the DB item flips green→red→green with history rows recorded.
+- **test_healthcheck_admin.py**: Full admin CRUD for the healthchecks map — `POST /api/healthchecks` (create, all 4 types: `curl`, `ping`, `tcp`, `soap`), `GET /api/healthchecks` (list, redacted for non-admins), `PUT /api/healthchecks/<name>` (update: partial field merge or full type migration), `DELETE /api/healthchecks/<name>`; validation rejects (unknown type, missing/bad url, bad numeric fields, duplicate name 409, 404 for missing name). Runs against a fully isolated temp app (temp DB, temp config.yaml, patched `CONFIG_PATH`/`DB_PATH`) so it never touches the live server.
 
 ### Slack — `tests/test_slack.py` (24 tests)
 
@@ -268,6 +258,7 @@ Covers the full healthcheck subsystem:
 - **Real subprocess calls**: ping, curl, soap (testing against localhost/unreachable addresses)
 - **Endpoints**: GET /api/healthchecks (public), POST /api/healthcheck/run (admin+CSRF, dry-run)
 - **Worker internals**: _set_health_status DB writes, history recording, no-op guards
+- **History retention**: per-item pruning regression tests — updating item A must never delete item B's status_history rows (both the `record_history` and `_set_health_status` writers)
 
 ### Exception Path Tests (17 tests in `TestHealthcheckExceptionPaths`)
 
@@ -306,7 +297,6 @@ is not in `requirements.txt`):
 | `input_filter.py` | 100% |
 | `statuspage/auth.py` | 97% |
 | `statuspage/services.py` | 98% |
-| `statuspage/rss.py` | 96% |
 | `statuspage/db.py` | 90% |
 | `statuspage/routes.py` | 89% |
 | `statuspage/config.py` | 88% |

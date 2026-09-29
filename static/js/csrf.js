@@ -1,5 +1,5 @@
 // ── Shared CSRF + auth-error helpers ──────────────────────────────
-// Loaded BEFORE app.js / healthchecks.js / rss.js. Single canonical
+// Loaded BEFORE app.js / healthchecks.js / slack.js. Single canonical
 // implementation (previously duplicated across app.js and
 // healthchecks.js, which shadowed each other at load time).
 

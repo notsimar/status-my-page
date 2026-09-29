@@ -4,9 +4,6 @@
 Supports automated background and on-demand health checking via:
   - HTTP/HTTPS curl probing (type: curl)
   - ICMP ping reachability probing (type: ping)
-  - RSS feed status monitoring (type: rss) — the feed's own status text
-    drives the item state (e.g. a vendor status page's "outage"/"degraded"
-    keywords flip the item red/degraded; clean feed flips it green)
 """
 from __future__ import annotations
 
@@ -17,7 +14,6 @@ import sqlite3
 import subprocess
 import threading
 import time
-import xml.etree.ElementTree as ET
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -26,26 +22,6 @@ HEALTHCHECK_INTERVAL_DEFAULT = 60
 HEALTHCHECK_TIMEOUT_DEFAULT = 10
 HEALTHCHECK_RETRIES_DEFAULT = 2
 CURL_MAX_REDIRS = 5
-
-# RSS feed check: scan at most this many leading <item> entries and
-# at most this many bytes of the feed before parsing.
-RSS_MAX_ITEMS = 20
-RSS_MAX_BYTES = 512 * 1024
-
-# Internal DTD entity block (entity-expansion / "billion laughs" attack).
-# Vendor RSS feeds never use internal entities; any feed with this pattern
-# is rejected as a fetch failure (never green). Python 3.14's ElementTree
-# caps recursion depth; this explicit check makes the policy auditable.
-_RSS_DOCTYPE_INTERNAL_ENTITY = re.compile(
-    r'<!DOCTYPE\s+\S+\s*\[\s*<!ENTITY[^>]+>', re.IGNORECASE
-)
-
-
-def feed_treats_as_unfetchable(body: str) -> bool:
-    """True when a fetched feed body is a DTD entity-expansion (billion
-    laughs) vector and must be treated as a fetch failure. See
-    _RSS_DOCTYPE_INTERNAL_ENTITY for the rule. Exported for tests + docs."""
-    return bool(_RSS_DOCTYPE_INTERNAL_ENTITY.search(body))
 
 
 def severity_from_failures(attempts: int, retries: int) -> str:
@@ -247,42 +223,6 @@ def _parse_healthchecks() -> dict[str, dict]:
                 "timeout": max(timeout_val, 1),
                 "retries": max(retries, 1),
             }
-        elif check_type == "rss":
-            # Explicit type only (no auto-detect: a bare url means curl).
-            if not url or not isinstance(url, str) or not url.strip():
-                continue
-            if not _safe_url(url.strip()):
-                continue
-
-            # Keyword map: level -> lower-case marker words scanned in the
-            # feed. Empty lists are legal (then a fetch failure is the only
-            # signal of unhealthiness).
-            raw_kw = details.get("keywords", {}) or {}
-            keywords: dict[str, list[str]] = {"red": [], "degraded": []}
-            if isinstance(raw_kw, dict):
-                for level in ("red", "degraded"):
-                    raw_level = raw_kw.get(level, [])
-                    words: list[str] = []
-                    if isinstance(raw_level, str):
-                        raw_level = [raw_level]
-                    if isinstance(raw_level, list):
-                        for w in raw_level:
-                            if w is None:
-                                continue
-                            w = str(w).strip().lower()
-                            if w:
-                                words.append(w)
-                    keywords[level] = words
-
-            healthchecks[name.strip()] = {
-                "type": "rss",
-                "url": url.strip(),
-                "keywords": keywords,
-                "service": target_service or name.strip(),
-                "interval": max(interval, 1),
-                "timeout": max(timeout_val, 1),
-                "retries": max(retries, 1),
-            }
         elif check_type in ("curl", "soap"):
             if not url or not isinstance(url, str) or not url.strip():
                 continue
@@ -469,95 +409,6 @@ def _run_curl_check(url: str, timeout: int, failure_keyword: str = "", degraded_
     return True, code, "green"
 
 
-def _run_rss_feed_check(url: str, timeout: int, keywords: dict[str, list[str]] | None = None) -> tuple[str | None, None | int]:
-    """Fetch an RSS/Atom feed and scan recent entries for status keywords.
-
-    Returns ``(result, http_code)`` where ``result`` is one of:
-
-    - ``"red"`` — the feed fetched and a ``red`` keyword matched
-    - ``"degraded"`` — no red match, but a ``degraded`` keyword matched
-    - ``"green"`` — the feed fetched cleanly with no keyword matches
-    - ``None`` — fetch failed (non-http status, timeout, malformed XML)
-
-    ``keywords`` maps ``"red"`` / ``"degraded"`` to lists of lower-case
-    marker words (case-insensitive substring scan over each entry's title +
-    description/summary). Only the first ``RSS_MAX_ITEMS`` entries are scanned, and
-    ``curl --max-filesize`` rejects feeds larger than ``RSS_MAX_BYTES`` so a
-    huge feed can't stall the worker (a rejected feed reads as a fetch
-    failure, never as green). Stdlib only: curl subprocess for the fetch,
-    ``xml.etree.ElementTree`` for tolerant parsing.
-    """
-    if keywords is None:
-        keywords = {"red": [], "degraded": []}
-    red_words = [w for w in keywords.get("red", []) if w]
-    degraded_words = [w for w in keywords.get("degraded", []) if w]
-
-    cmd = [
-        "curl", "-s", "-o", "-", "-w", "\n%{http_code}",
-        "--proto-default", "http",
-        "--proto-redir", "-all,http,https",
-        "--max-time", str(timeout),
-        "--max-filesize", str(RSS_MAX_BYTES),
-        "--max-redirs", str(CURL_MAX_REDIRS),
-        "-L", "--", url,
-    ]
-    try:
-        result = subprocess.run(
-            cmd,
-            capture_output=True, text=True,
-            timeout=max(timeout + 5, CURL_MAX_REDIRS * 2 + 5),
-        )
-    except (subprocess.TimeoutExpired, FileNotFoundError, OSError):
-        return None, None
-
-    stdout = result.stdout or ""
-    if "\n" not in stdout:
-        return None, None
-    parts = stdout.rsplit("\n", 1)
-    resp_body, code_str = parts[0], parts[1].strip()
-    if not code_str.isdigit():
-        return None, None
-    code = int(code_str)
-    if code == 0 or code > 599:
-        return None, None
-    if code != 200:
-        return None, code
-
-    # Reject DTD entity-expansion payloads BEFORE parsing (entity-expansion attack).
-    if feed_treats_as_unfetchable(resp_body):
-        return None, code
-
-    try:
-        root = ET.fromstring(resp_body)
-    except ET.ParseError:
-        return None, code
-
-    # Collect entry title/description/summary text for RSS (<item>) and
-    # Atom (<entry>). Local-name matching keeps it namespace-agnostic
-    # (Atom feeds declare a default namespace: {…}entry, not item).
-    def _local(tag) -> str:
-        return tag.rpartition("}")[2] if isinstance(tag, str) else ""
-
-    texts = []
-    entry_count = 0
-    for entry in root.iter():
-        if _local(entry.tag) not in ("item", "entry"):
-            continue
-        entry_count += 1
-        if entry_count > RSS_MAX_ITEMS:
-            break
-        for el in entry:
-            if _local(el.tag) in ("title", "description", "summary") and el.text:
-                texts.append(el.text)
-
-    hay = " \n".join(texts).lower()
-    if red_words and any(w in hay for w in red_words):
-        return "red", code
-    if degraded_words and any(w in hay for w in degraded_words):
-        return "degraded", code
-    return "green", code
-
-
 def _set_health_status(name: str, desired_status: str):
     """Set a DB item's status to match the healthcheck result (green/degraded/red).
 
@@ -636,22 +487,13 @@ def _probe_result(name: str, hc: dict) -> dict:
 
     Returns ``{"name", "svc_name", "is_healthy", "check_info",
     "immediate_status"}``. ``immediate_status`` is set when the probe result
-    maps directly to a status (rss red/degraded, curl degraded keyword)
-    instead of going through the retry counter.
+    maps directly to a status (curl degraded keyword) instead of going
+    through the retry counter.
     """
     svc_name = hc.get("service") or name
     immediate = None
 
-    if hc.get("type") == "rss":
-        rss_result, code = _run_rss_feed_check(
-            url=hc["url"], timeout=hc["timeout"],
-            keywords=hc.get("keywords"),
-        )
-        check_info = f"rss code={code} result={rss_result}"
-        if rss_result in ("red", "degraded"):
-            immediate = rss_result
-        is_healthy = (rss_result == "green")
-    elif hc.get("type") == "ping":
+    if hc.get("type") == "ping":
         is_healthy = _run_ping_check(hc["host"], hc["timeout"])
         check_info = f"ping {hc['host']}"
     elif hc.get("type") == "tcp":
@@ -884,14 +726,6 @@ def run_healthchecks_once() -> dict[str, dict]:
                 expected_string=hc.get("expected_string", ""),
             )
             results[name] = {"type": "soap", "status_code": code, "healthy": is_healthy}
-        elif hc.get("type") == "rss":
-            rss_result, code = _run_rss_feed_check(
-                url=hc["url"], timeout=timeout,
-                keywords=hc.get("keywords"),
-            )
-            results[name] = {"type": "rss", "url": hc["url"],
-                             "status_code": code, "result": rss_result,
-                             "healthy": rss_result == "green"}
         else:
             body_ok, code, res_status = _run_curl_check(
                 hc["url"], timeout,

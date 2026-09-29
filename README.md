@@ -9,7 +9,7 @@
 - **Status History**: Every toggle and notes update is timestamped — enable the 🕙 history panel (admin → Page Settings) to see the full change timeline per service
 - **Dark/Light Theme UI**: User-selectable theme (per-browser, no first-paint flash), responsive layout (≤640px & ≤425px breakpoints), mobile-first CSS with proper touch targets
 - **Admin Controls**: Session-based auth, drag-and-drop reorder, inline rename, add/delete items, auto-saving notes, static page export
-- **Healthchecks**: Background probing via HTTP/HTTPS (`curl`), TCP, ICMP (`ping`), SOAP, and vendor RSS/Atom status feeds with custom failure/degraded keywords and service linking
+- **Healthchecks**: Background probing via HTTP/HTTPS (`curl`), TCP, ICMP (`ping`), and SOAP with custom failure/degraded keywords and service linking
 - **Static Page Export**: One-click standalone HTML export with inlined CSS for CDN/mass-delivery hosting
 - **Config-Driven**: `config.yaml` provides read-only provisioning input for services, credentials, and initial healthcheck definitions
 - **Database Persistence**: SQLite (`instance/status.db`) is the single source of truth for all service items, statuses, notes, positions, and mutation history
@@ -19,7 +19,7 @@
 - **Structured Request Logging**: `access.log` captures every request with client IP (X-Forwarded-For aware), browser/OS summary, method, path, status, duration; `app.log` records security events (login ok/failed/rate-limited with IP + User-Agent) — both rotate at 5 MB × 3 backups
 - **Logo Installer**: `scripts/install_logo.sh` drops customer logos into `static/logos/` and wires `config.yaml` — single file or dark/light variants
 - **Release Builder**: `scripts/build_release.sh` packages exactly the git-tracked files into a clean `dist/status-my-page-<version>.tar.gz` ready for `tar + ./install.sh` deployment
-- **Browser Spellcheck**: Native spellcheck enabled on all text input fields (status notes, SOAP body, healthcheck keywords, expected strings, failure/degraded keywords, RSS keywords) — works across all modern browsers
+- **Browser Spellcheck**: Native spellcheck enabled on all text input fields (status notes, SOAP body, healthcheck keywords, expected strings, failure/degraded keywords) — works across all modern browsers
 
 ## 📸 Preview
 
@@ -344,7 +344,7 @@ _base:
 
 > Legacy top-level `admin:` / `server:` keys are auto-migrated into `_base` on
 > the first runtime write. See [docs/configuration.md](docs/configuration.md)
-> for every section (`settings:`, `rss:`, `slack:`, `logo:`).
+> for every section (`settings:`, `slack:`, `logo:`).
 
 ### Healthchecks (optional)
 
@@ -379,15 +379,6 @@ healthchecks:
     expected_string: "<Status>OK</Status>"
     interval: 60
     timeout: 15
-  Google Workspace:
-    type: rss
-    url: https://www.google.com/appsstatus/dashboard/en/feed.atom   # feed URL, not the dashboard page
-    keywords:
-      red: [outage, major issue]
-      degraded: [degraded, minor, investigating]
-    interval: 60
-    timeout: 10
-    retries: 2
 ```
 
 **Healthcheck Types:**
@@ -398,25 +389,11 @@ healthchecks:
 | `tcp`  | `host`, `port`| `service`, `interval`, `timeout`, `retries`                                                 | TCP port connectivity (DB, Redis, SMTP) |
 | `curl` | `url`         | `service`, `healthy_codes`, `failure_keyword`, `degraded_keyword`, `interval`, `timeout`, `retries` | HTTP/HTTPS REST APIs            |
 | `soap` | `url`         | `service`, `soap_action`, `body`, `expected_string`, `failure_keyword`, `degraded_keyword`, `healthy_codes`, `interval`, `timeout`, `retries` | SOAP/XML web services |
-| `rss`  | `url`         | `service`, `keywords.red`, `keywords.degraded`, `interval`, `timeout`, `retries`            | Vendor status pages (RSS/Atom feeds)    |
 
 **Auto-detection:** If `type` is omitted, the parser infers it:
 - `host` + `port` → `tcp`
 - `host` only → `ping`
 - `url` → `curl` (or `soap` if `soap_action`/`body` present)
-- `rss` is never auto-detected — a bare `url` always means `curl`; set `type: rss` explicitly.
-
-**RSS feed checks:** The worker fetches the feed (curl, stdlib XML parse,
-first 20 entries, 512 KB cap) and scans entry titles/descriptions for
-keywords. A matching `red` keyword flips the item red *immediately* (next
-check, no retry ladder); a matching `degraded` keyword flips it degraded;
-a clean feed flips it back to green. If the feed itself can't be fetched,
-the normal retry ladder applies (degraded → red). `keywords` is optional:
-with no keywords, only fetch failures change the status. Feeds whose XML
-preamble declares a DOCTYPE with **internal DTD entities** (the "billion
-laughs" entity-expansion vector) are rejected as unreachable before
-parsing — a vendor feed can never drive the dashboard red via a crafted
-DTD (`healthcheck.feed_treats_as_unfetchable`).
 
 **Key Options:**
 - `service` — target dashboard service name to update (defaults to healthcheck name if omitted)
@@ -431,14 +408,11 @@ DTD (`healthcheck.feed_treats_as_unfetchable`).
   | `< retries`          | no change            |
   | `retries … 3×retries−1` | **degraded**     |
   | `≥ 3×retries`        | **red**              |
-  RSS "cannot retrieve feed" failures go through the same ladder as
-  other check types; keyword-driven red/degraded flips do not.
   (implemented in `healthcheck.severity_from_failures`)
 - `healthy_codes` — HTTP codes considered healthy (default: `[200]`)
 - `expected_string` — response must contain this substring (SOAP)
 - `failure_keyword` — response body match that flags RED/outage (HTTP/SOAP)
 - `degraded_keyword` — response body match that flags DEGRADED/warning (HTTP/SOAP)
-- `keywords.red` / `keywords.degraded` — rss type: marker words per severity
 
 ### Environment variables
 
@@ -479,7 +453,7 @@ python3 -c "from werkzeug.security import generate_password_hash; print(generate
 
 ### Database persistence & backups
 
-The SQLite database (`instance/status.db`) is the single source of truth for all services, statuses, notes, positions, and history. `config.yaml` provides provisioning input for new items and initial configuration; the `healthchecks:`, `rss:`, and `settings:` sections are additionally maintained at runtime by the admin API (atomic writes with backup rotation) and are read from disk on every use.
+The SQLite database (`instance/status.db`) is the single source of truth for all services, statuses, notes, positions, and history. `config.yaml` provides provisioning input for new items and initial configuration; the `healthchecks:`, `slack:`, and `settings:` sections are additionally maintained at runtime by the admin API (atomic writes with backup rotation) and are read from disk on every use.
 
 When healthchecks are updated via the admin API:
 1. Current `config.yaml` → `.bak1`

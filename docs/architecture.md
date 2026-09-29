@@ -19,8 +19,8 @@
 ┌─────────────────────────────────────────────────────────┐
 │                    Client Browser                       │
 │  ┌──────────────┐  ┌──────────────────────────────────┐ │
-│  │   HTML UI    │  │ Vanilla JS (app.js,              │ │
-│  │ (Jinja2      │  │  healthchecks.js, rss.js)        │ │
+│  │   HTML UI    │  │ Vanilla JS (app.js,             │ │
+│  │ (Jinja2      │  │  healthchecks.js, slack.js)     │ │
 │  │  templates)  │  │ DOM-manip, drag-drop, admin UI   │ │
 │  └──────────────┘  └──────────────────────────────────┘ │
 └─────────────────────────┬───────────────────────────────┘
@@ -32,8 +32,6 @@
 │  ┌─────────────────────────────────────────────────┐    │
 │  │              URL Router (Flask, app.py)         │    │
 │  │  GET    /               → render index.html     │    │
-│  │  GET    /feed.xml, rss → public RSS 2.0 feed    │    │
-│  │  GET    /api/rss        → feed availability     │    │
 │  │  GET/POST /api/*   → status CRUD, healthchecks  │    │
 │  └────────────────────────┬────────────────────────┘    │
 │                           │                             │
@@ -66,7 +64,7 @@
 │  │  Healthcheck worker (statuspage/_healthcheck_   │    │
 │  │  impl.py; facade in statuspage/healthcheck.py)  │    │
 │  │   daemon, fcntl single-instance lock            │    │
-│  │   curl / ping / tcp / soap / rss dispatch       │    │
+│  │   curl / ping / tcp / soap dispatch             │    │
 │  │   due probes run in a bounded thread pool       │    │
 │  │   → writes status + status_history via db.py    │    │
 │  └─────────────────────────────────────────────────┘    │
@@ -77,12 +75,11 @@
 
 | Tier                   | Component                                                                                         | Responsibility                                                                                  |
 |------------------------|---------------------------------------------------------------------------------------------------|-------------------------------------------------------------------------------------------------|
-| **Presentation**       | `templates/index.html` + `static/css/style.css` + `static/js/app.js`, `healthchecks.js`, `rss.js` | Client-side rendering, DOM manipulation, event binding, drag-drop reorder, healthcheck admin UI |
+| **Presentation**       | `templates/index.html` + `static/css/style.css` + `static/js/app.js`, `healthchecks.js`, `slack.js` | Client-side rendering, DOM manipulation, event binding, drag-drop reorder, healthcheck admin UI |
 | **Web Server**         | Flask app with gunicorn or werkzeug dev server                                                    | HTTP routing, session management, response generation                                           |
 | **Validation Gate**    | `require_admin()` guard chain (in `statuspage/auth.py`: session check, `check_csrf`, `check_mutation_rate`) | Security guards applied before any mutation; uniform 403 + `X-Auth-Error` header |
 | **Domain Logic**       | `toggle_item()`, `set_notes()`, `reorder_items()` etc. (in `statuspage/services.py`)              | Core business operations, state transitions             |
-| **Background Workers** | healthcheck worker thread (`statuspage/_healthcheck_impl.py`, facade in `statuspage/healthcheck.py`) | Polling of healthcheck endpoints (curl/ping/tcp/soap/rss) and automatic status transitions      |
-| **Public Feed**        | `statuspage/rss.py` (`build_feed_xml`)                                                            | RSS 2.0 feed of status-change history for external consumption                                  |
+| **Background Workers** | healthcheck worker thread (`statuspage/_healthcheck_impl.py`, facade in `statuspage/healthcheck.py`) | Polling of healthcheck endpoints (curl/ping/tcp/soap) and automatic status transitions      |
 | **Persistence**        | SQLite (WAL), YAML config, JSON archive snapshots                                                 | Data storage and backup                                                                         |
 
 ### 1.3 Design Decisions
@@ -92,10 +89,10 @@
 3. **Session-based auth (no JWT)** — Flask signed sessions store state server-side; no token expiration complexity needed for a personal dashboard. A 5-minute sliding idle timeout logs out inactive admin sessions.
 4. **Config-driven seed data** — Service names in `config.yaml` act as read-only provisioning input; new items are inserted into SQLite on startup.
 5. **Database as Single Source of Truth** — Runtime mutations (status, notes, reorder, items, history) are maintained directly in SQLite.
-6. **Polling-free UI, RSS feed for consumers** — A prior SSE broadcast layer was removed; the client updates the DOM in response to each successful mutation (no long-lived connections holding gunicorn prefork slots). External consumers (uptime monitors, IFTTT, other dashboards) subscribe to the public `/feed.xml` RSS 2.0 status-change feed instead.
-7. **Package layout (`app.py` + `statuspage/`)** — `app.py` is a thin composition root (Flask app factory, route registration, security headers, bootstrap); each concern lives in `statuspage/`: `config.py` (parsing + migration + runtime state), `db.py` (schema + history), `services.py` (domain ops), `routes.py` (HTTP handlers), `auth.py` (session/CSRF/rate-limit/lockout), `healthcheck.py` (integration facade; implementation in `statuspage/_healthcheck_impl.py`), `slack.py` (notification outbox), `rss.py` (public feed builder), `logging_setup.py` (structured logs). `constants.py` holds shared tunables. The repo-root `healthcheck.py` is a compatibility alias so `import healthcheck` keeps working for tests and tooling.
+6. **Polling-free UI** — A prior SSE broadcast layer was removed; the client updates the DOM in response to each successful mutation (no long-lived connections holding gunicorn prefork slots). External consumers (uptime monitors, IFTTT, other dashboards) poll the public `GET /api/status` JSON endpoint.
+7. **Package layout (`app.py` + `statuspage/`)** — `app.py` is a thin composition root (Flask app factory, route registration, security headers, bootstrap); each concern lives in `statuspage/`: `config.py` (parsing + migration + runtime state), `db.py` (schema + history), `services.py` (domain ops), `routes.py` (HTTP handlers), `auth.py` (session/CSRF/rate-limit/lockout), `healthcheck.py` (integration facade; implementation in `statuspage/_healthcheck_impl.py`), `slack.py` (notification outbox), `logging_setup.py` (structured logs). `constants.py` holds shared tunables. The repo-root `healthcheck.py` is a compatibility alias so `import healthcheck` keeps working for tests and tooling.
    - *History:* an unfinished modular split (`routes_public.py`, `_healthcheck_{parsing,probing,worker}.py`) once sat in this package; nothing imported it, so it was **deleted** (2026-09-01, commit `9a98f46`). `ROUTES_REFACTOR_APPROACH.md` remains the tracking doc should the split ever be revisited.
-8. **RSS healthchecks are explicit-only** — `type: rss` must be stated; a bare `url` never auto-detects as rss (it stays `curl`). Feeds are fetched via a curl subprocess (redirect policy, max-filesize, max-redirs capped) and parsed with stdlib ElementTree — no third-party RSS library.
+8. **Healthchecks are validated at registration** — `type` must be one of `curl|ping|tcp|soap`; URLs/hosts go through `_safe_url`/`_safe_host` guards and numeric fields are bound-checked before the config is rewritten.
 
 ---
 
@@ -122,20 +119,6 @@ GET /
   → Merge SQL rows with runtime notes/state
   → Jinja2 render templates/index.html with merged data
   → Inject CSRF token into <meta> tag (CSP-safe)
-```
-
-#### Public Status-Change Feed
-
-```
-GET /feed.xml   (alias: GET /rss)
-  → rss.py build_feed_xml(db, base_url)
-  → SELECT history rows (event_type "status"/"notes" events, most recent first)
-  → Emit RSS 2.0 <rss> document:
-      <channel>  — title from config, link = host_url + "/"
-      <item>     — per change: title "Name: Old → New", description
-                  with the note text, pubDate = occurrence (RFC-822),
-                  guid  = host_url + /#<item_id>-<occurred>
-  → 404 if the feed feature is disabled in config
 ```
 
 #### Mutation Requests
@@ -165,8 +148,8 @@ POST /api/toggle/<id> / POST /api/rename/<id> / etc.
 ```
 POST/GET /api/healthchecks, PUT/DELETE /api/healthchecks/<name>
   → same auth+CSRF+rate guard chain
-  → validate type (curl|ping|tcp|soap|rss), _safe_url/_safe_host,
-    numeric bounds, rss keyword lists (list-of-strings, ≤ 32 words)
+  → validate type (curl|ping|tcp|soap), _safe_url/_safe_host,
+    numeric bounds
   → rewrite config.yaml healthchecks section (config.py)
   → worker picks it up on its next poll cycle (config re-read from disk each loop)
 ```
@@ -188,8 +171,6 @@ All state transitions and service entries are committed directly to SQLite (`ins
 | Password Hashing | Werkzeug scrypt                  | Bundled with Flask           | FIPS-compliant cryptographic hash                                       |
 | WSGI Server      | Gunicorn                         | 20+ (production only)        | Pre-fork worker model, signal handling                                  |
 | External Checks  | curl (CLI) / ping (CLI)          | System packages              | `--proto`, `--max-filesize`, `--max-redirs` caps; zero Python HTTP deps |
-| Feed Parsing     | stdlib `xml.etree.ElementTree`   | Python stdlib                | Namespace-agnostic local-name scan; tolerant of RSS 2.0 + Atom          |
-| Feed Output      | stdlib `xml.sax.saxutils` escape | Python stdlib                | Well-formed RSS 2.0 without a template                                  |
 | Frontend         | Vanilla JS                       | ES6+                         | Zero dependencies, fast load times                                      |
 | Styling          | CSS3                             | Modern browsers              | CSS custom properties, flexbox, media queries                           |
 
@@ -203,15 +184,14 @@ app.py                      # composition root: app factory, route table, header
 ├── werkzeug.security        # scrypt password hashing, secure cookie handling
 │   └── flask                # indirect, via werkzeug
 └── statuspage/              # application package
-    ├── config.py            # config loading/migration, path getters, settings/slack/rss loaders
+    ├── config.py            # config loading/migration, path getters, settings/slack loaders
     ├── db.py                # schema, seeding, history, archive prune
     ├── services.py          # domain operations (toggle/notes/rename/add/delete/reorder)
-    ├── routes.py            # HTTP handlers (status CRUD, healthcheck CRUD, feed, export)
+    ├── routes.py            # HTTP handlers (status CRUD, healthcheck CRUD, export)
     ├── auth.py              # session, CSRF, rate limit, login lockout, idle expiry
     ├── healthcheck.py       # integration facade; loads implementation from _healthcheck_impl.py
-    ├── _healthcheck_impl.py # worker thread, bounded probe pool, curl/ping/tcp/soap/rss dispatch
+    ├── _healthcheck_impl.py # worker thread, bounded probe pool, curl/ping/tcp/soap dispatch
     ├── slack.py             # persistent Slack outbox + digest flush on logout
-    ├── rss.py               # public RSS 2.0 feed builder
     └── logging_setup.py     # structured access.log / app.log (5 MB x 3 rotation)
 constants.py                 # shared tunables (timeouts, caps, ports)
 (healthcheck.py at repo root = top-level compatibility alias for statuspage.healthcheck)
@@ -305,21 +285,14 @@ worker loop (one thread, fcntl-locked to a single instance)
   │                    (+ optional expected_string substring match)
   ├── type == ping   → ping -c1 -W timeout host → exit code 0?
   ├── type == tcp    → socket.create_connection((host, port), timeout) → connected?
-  ├── type == soap   → curl POST soap body → code in healthy_codes AND
-  │                    (expected_string absent OR in body)
-  └── type == rss    → curl feed (max-filesize RSS_MAX_BYTES, max-redirs cap)
-                       → 200 + parseable XML, else fetch-failure ladder
-                       → case-insensitive scan of first RSS_MAX_ITEMS items
-                         (title/description/summary, namespace-agnostic):
-                           red word       → red (immediate, no retry ladder)
-                           degraded word  → degraded
-                           clean          → green
+  └── type == soap   → curl POST soap body → code in healthy_codes AND
+                       (expected_string absent OR in body)
   │
   └── on change → db.set_status + history row (per-item prune)
      healthy→unhealthy and unhealthy→healthy both recorded (event_type="status")
 ```
 
-**Safety caps** (constants.py / implementation): `HEALTHCHECK_INTERVAL_DEFAULT` 60s, `HEALTHCHECK_TIMEOUT_DEFAULT` 10s, `HEALTHCHECK_RETRIES_DEFAULT` 2 (retries are clamped to a minimum of 1 at parse time — see the retry ladder above). Feed body 512 KB, 20 entries scanned, redirect depth 5, curl max-time = timeout + 5.
+**Safety caps** (constants.py / implementation): `HEALTHCHECK_INTERVAL_DEFAULT` 60s, `HEALTHCHECK_TIMEOUT_DEFAULT` 10s, `HEALTHCHECK_RETRIES_DEFAULT` 2 (retries are clamped to a minimum of 1 at parse time — see the retry ladder above). Redirect depth 5, curl max-time = timeout + 5.
 
 > Note: `_healthcheck_impl.py` is the sole, running healthcheck implementation
 > (loaded as top-level `healthcheck` via the repo-root alias). An earlier
@@ -349,7 +322,6 @@ worker loop (one thread, fcntl-locked to a single instance)
 | Plaintext password disclosure     | Only scrypt hashes in `.env` / config; never logged or returned                                                                     | `auth.py`, `config.py` `_base` filtering            |
 | Configuration exposure            | `_base.admin` (hash + secret) filtered from exposed config; `.env` is 0600                                                          | `config.py` `load_config()`                          |
 | SSRF via healthcheck URLs         | `_safe_url` (http/https only, no userinfo, host allowlist of TLDs) + curl `--proto` pinned to http/https; `_safe_host` for ping/tcp | `config.py` validation, `healthcheck.py` dispatch   |
-| Feed injection                    | Feed output escaped via `xml.sax.saxutils.escape`; feed is read-only (no admin token in it)                                         | `statuspage/rss.py`                                 |
 | Healthcheck DoS                   | per-check timeout + worker-thread cap + curl `--max-time`; feed body cap 512 KB                                                     | `healthcheck.py`, `constants.py`                    |
 
 ### 6.2 Defense-in-Depth Layers
