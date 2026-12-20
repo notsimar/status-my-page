@@ -8,6 +8,7 @@ Uses only stdlib (urllib + cookiejar) so it runs anywhere the app runs.
 Exit code 0 only when every case passes.
 """
 import json
+import os
 import re
 import sys
 import urllib.error
@@ -18,7 +19,9 @@ import http.cookiejar
 BASE = sys.argv[1] if len(sys.argv) > 1 else "http://127.0.0.1:8933"
 ADMIN_USER = "admin"
 ADMIN_PASS = "e2epass"
-METRICS_TOKEN = "sys-token"
+# Must match the token the app was started with, or TC-24 fails for the wrong
+# reason. Read the same env var the app uses so callers cannot desynchronise.
+METRICS_TOKEN = os.environ.get("STATUS_METRICS_TOKEN", "sys-token")
 
 jar = http.cookiejar.CookieJar()
 opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
