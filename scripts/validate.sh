@@ -46,6 +46,45 @@ skip() { RESULTS+=("SKIP|$1|$2"); SKIP=$((SKIP+1)); }
 cd "$REPO" || { echo "cannot cd to $REPO" >&2; exit 2; }
 [ -x "$PY" ] || { echo "no interpreter at $PY (set SMP_PYTHON)" >&2; exit 2; }
 
+# ── 0. Preflight: required dependencies ──────────────────────────
+# These must fail loudly HERE rather than silently change what a check means.
+# The hygiene checks are the dangerous case: with git unavailable, `git status`
+# returns nothing, so "no modified files" is indistinguishable from "git
+# failed" and E3/E1 would report PASS on a tree they never inspected.
+MISSING=()
+for cmd in git curl rsync; do
+  command -v "$cmd" >/dev/null 2>&1 || MISSING+=("$cmd")
+done
+"$PY" -c "import flask, yaml, pytest" >/dev/null 2>&1 \
+  || MISSING+=("python:flask yaml pytest")
+"$PY" -c "import pytest_cov" >/dev/null 2>&1 \
+  || MISSING+=("python:pytest-cov")
+
+if [ ${#MISSING[@]} -gt 0 ]; then
+  {
+    echo "validate.sh: missing required dependencies:"
+    for m in "${MISSING[@]}"; do echo "  - $m"; done
+    echo
+    echo "Install hints:"
+    echo "  git/curl/rsync : apt-get install -y git curl rsync"
+    echo "  python deps    : \$PY -m pip install pytest pytest-cov"
+    echo "                   \$PY -m pip install --no-index --find-links vendor -r requirements.txt"
+    echo "  (the venv must be the project one: $REPO/.venv, or set SMP_PYTHON)"
+  } >&2
+  exit 2
+fi
+
+# Optional tools degrade gracefully, but the report says so instead of quietly
+# skipping the check (a silent skip reads as a pass in a summary table).
+OPT_NOTE=""
+command -v node >/dev/null 2>&1 || OPT_NOTE="node absent: JS syntax check skipped"
+if ! command -v ss >/dev/null 2>&1; then
+  OPT_NOTE="${OPT_NOTE}${OPT_NOTE:+; }ss absent: port pre-flight degraded"
+fi
+
+ok "A0 preflight" "git $(git --version 2>/dev/null | awk '{print $3}'), curl $(curl --version 2>/dev/null | head -1 | awk '{print $2}'), rsync $(rsync --version 2>/dev/null | head -1 | awk '{print $3}'), pytest $("$PY" -m pytest --version 2>/dev/null | head -1 | awk '{print $2}')"
+if [ -n "$OPT_NOTE" ]; then skip "A0b optional tools" "$OPT_NOTE"; fi
+
 # ── A. Static analysis ───────────────────────────────────────────
 echo "[A] static analysis" >&2
 if "$PY" -m compileall -q statuspage app.py input_filter.py constants.py healthcheck.py \
@@ -221,7 +260,10 @@ rm -f /tmp/notify_e2e/hook.log /tmp/notify_e2e/mail.log
 
 # Pre-flight: a listener already on the port would make every later check
 # meaningless (the readiness probe would pass against a foreign process).
-if ss -ltn 2>/dev/null | grep -q ":$PORT "; then
+# Without `ss` this degrades to a warning instead of silently skipping.
+if ! command -v ss >/dev/null 2>&1; then
+  echo "  note: ss unavailable — cannot pre-check port $PORT for a stale listener" >&2
+elif ss -ltn 2>/dev/null | grep -q ":$PORT "; then
   no "F0 startup" "port $PORT already in use — aborting live phase"
   for r in "${RESULTS[@]}"; do IFS='|' read -r st name detail <<< "$r"; printf '%-6s %-22s %s\n' "$st" "$name" "$detail"; done
   echo; echo "TOTAL: $PASS passed, $FAIL failed, $SKIP skipped"; exit 1
