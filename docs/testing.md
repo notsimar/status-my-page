@@ -29,20 +29,36 @@ Prove that every guard condition in compound boolean expressions **independently
 | D5: SetNotesGuard | statuspage/services.py (`update_notes`) | `current_row and notes.strip()` | Test_D5_SetNotesGuard (7 tests) | Full MC/DC |
 | D6: CsrfInternalGuard | statuspage/auth.py (`check_csrf`) | `not expected or not hmac.compare_digest(sent, expected)` | Test_D6_CsrfInternalGuard (4 tests) | Full MC/DC |
 | D7: DeleteCleanupGate | statuspage/db.py (`delete_item`) | `"items" in rt and name in rt["items"]` | Test_D7_DeleteCleanupGate (5 tests) | Full MC/DC |
-| D_hc1: HealthResultGate | _healthcheck_impl.py L222 | `code is not None and code in healthy_codes` | Test_Dhc1_HealthResultGate (3 tests) | Full MC/DC |
-| D_hc2: UrlSanitisation | _healthcheck_impl.py L124 | `not url or not isinstance(url, str) or not url.strip()` | Test_Dhc2_UrlSanitisation (5 tests) | Full MC/DC |
-| D_hc3: TypeAutoDetection | _healthcheck_impl.py L144 | soap→tcp→ping→curl inference chain | Test_Dhc3_TypeAutoDetection (6 tests) | Full MC/DC |
-| D_hc5: TcpValidation | _healthcheck_impl.py L188 | host type + `_safe_host` + port range | Test_Dhc5_TcpValidation (8 tests) | Full MC/DC |
-| D_hc7: SoapResultGate | _healthcheck_impl.py L323 | `code in healthy_codes and expected in body` | Test_Dhc7_SoapResultGate (4 tests) | Full MC/DC |
+| D_hc1: HealthResultGate | _healthcheck_impl.py L561 | `code is not None and code in healthy_codes` | Test_Dhc1_HealthResultGate (3 tests) | Full MC/DC |
+| D_hc2: UrlSanitisation | _healthcheck_impl.py L229 | `not url or not isinstance(url, str) or not url.strip()` | Test_Dhc2_UrlSanitisation (5 tests) | Full MC/DC |
+| D_hc3: TypeAutoDetection | _healthcheck_impl.py L170 | soap→tcp→ping→curl inference chain | Test_Dhc3_TypeAutoDetection (6 tests) | Full MC/DC |
+| D_hc5: TcpValidation | _healthcheck_impl.py L209 | host type + `_safe_host` + port range | Test_Dhc5_TcpValidation (8 tests) | Full MC/DC |
+| D_hc7: SoapResultGate | _healthcheck_impl.py L373 | `code in healthy_codes and expected in body` | Test_Dhc7_SoapResultGate (4 tests) | Full MC/DC |
 | D8: SlackEnqueueGate | statuspage/slack.py | `not enabled or not webhook_url` | Test_D8_SlackEnqueueGate (4 tests) | Full MC/DC |
 | D9: CsrfMethodGate | statuspage/auth.py | `require_csrf and method not in (GET,HEAD,OPTIONS)` | Test_D9_CsrfMethodGate (4 tests) | Full MC/DC |
 | D10: SlackFlushGate | statuspage/slack.py | `enabled` / `webhook_url` / delivery-ok | Test_D10_SlackFlushGate (4 tests) | Full MC/DC |
 | D11: LogoPathEmptyTraversalGate | statuspage/config.py | `not _LOGO_PATH` / whitespace / `..` parts | Test_D11_LogoPathEmptyTraversalGate (5 tests) | Full MC/DC |
 | D12: LogoLocalPathGate | statuspage/config.py | containment / is_file / size>0 | Test_D12_LogoLocalPathGate (5 tests) | Full MC/DC |
 | D13: LogoDualModeGate | scripts/install_logo.sh | `LOGO_DARK or LOGO_LIGHT` | Test_D13_LogoDualModeGate (3 tests) | Full MC/DC |
-| D_hc12: HealthchecksEnabledSwitch | statuspage/_healthcheck_impl.py L787 (worker loop) | `isinstance(sec, dict) and not sec.get("healthchecks_enabled", True)` | Test_Dhc12_HealthchecksEnabledSwitch (3 tests) | Full MC/DC |
+| D_hc12: HealthchecksEnabledSwitch | statuspage/_healthcheck_impl.py L742 (worker loop) | `isinstance(sec, dict) and not sec.get("healthchecks_enabled", True)` | Test_Dhc12_HealthchecksEnabledSwitch (3 tests) | Full MC/DC |
+| D_mx1: ErrorClassChain | statuspage/_healthcheck_impl.py L578 | `ok` / `detail.error_class or (classify_http(code) if code is not None else "") or "probe_error"` | Test_Dmx1_ErrorClassChain (4 tests) | Full MC/DC |
+| D_mx2: PercentileBoundary | statuspage/metrics.py (`percentile`) | empty / `q <= 0` / `q >= 1` / rank clamp | Test_Dmx2_PercentileGate (5 tests) | Full MC/DC |
+| D_mx3: MetricsSelection | statuspage/metrics.py (`golden_signals`) | `started_at >= cutoff` AND optional `check_name = ?` | Test_Dmx3_SelectionGate (4 tests) | Full MC/DC |
+| D_mx4: MetricsTokenGate | statuspage/routes.py (`metrics_prometheus`) | `not expected` (404) / `not compare_digest` (403) | Test_Dmx4_TokenGate (4 tests) | Full MC/DC |
+| D_mx5: MetricsWindowGate | statuspage/routes.py (`_metrics_window`) | `not raw` → default / `window < 1` → 400 | Test_Dmx5_WindowGate (4 tests) | Full MC/DC |
+| D_nt1: NotifyFanout | statuspage/notify.py (`enqueue_status_change`) | `old != new` + (webhook.enabled ∧ url) + (email.enabled ∧ relay.host ∧ recipients) | Test_Dnt1_EnqueueFanout (8 tests) | Full MC/DC |
+| D_nt2: WebhookUrlGate | statuspage/notify.py (`normalize_webhook_url`) | `not url` / scheme ∉ {http,https} / `not netloc` | Test_Dnt2_WebhookUrlGate (4 tests) | Full MC/DC |
+| D_nt3: RecipientFilter | statuspage/notify.py (`normalize_recipients`) | blank → skip / `not EMAIL_RE` → raise / duplicate (ci) → drop | Test_Dnt3_RecipientFilter (4 tests) | Full MC/DC |
+| D_nt4: RelayGate | statuspage/notify.py (`normalize_relay`) | security ∈ modes / 1≤port≤65535 / from valid / host⇒from | Test_Dnt4_RelayGate (5 tests) | Full MC/DC |
+| D_nt5: FlushDispatch | statuspage/notify.py (`flush`) | channel routing + per-channel enabled + `attempts < max` | Test_Dnt5_FlushDispatch (6 tests) | Full MC/DC |
+| D_nt6: EmailPrereqGate | statuspage/notify.py (`send_email`) | `not host` / `not recipients` / `not from_addr` | Test_Dnt6_EmailPrereqGate (3 tests) | Full MC/DC |
 
-**Total: structural + healthcheck gates — 24 compound decisions, 100% decision coverage, all conditions MC/DC-proven (53 tests in test_healthcheck_mc_dc.py alone; D1–D7 in test_mc_dc.py / test_structural.py).**
+**Total: structural + healthcheck + notify + metrics gates — 35 compound decisions, 100% decision coverage, all conditions MC/DC-proven (53 tests in test_healthcheck_mc_dc.py alone; D1–D7 in test_mc_dc.py / test_structural.py; D_nt* in test_notify_mc_dc.py; D_mx* in test_metrics_mc_dc.py).**
+
+> D_mx1 is the reason this suite exists: writing the truth table exposed that
+> `classify_http(None)` returns `"no_response"` (truthy), so the `"probe_error"`
+> fallback was unreachable dead code and failed ping/tcp probes were labelled as
+> response problems. The `http_code is not None` guard was added to fix it.
 
 ### Functional — `tests/test_history.py` + `tests/test_routes_and_features.py`
 
@@ -160,6 +176,10 @@ cd ~/Developer/status-my-page
 .venv/bin/pytest tests/test_history.py -v                    # Status history feature
 .venv/bin/pytest tests/test_routes_and_features.py -v        # Auth, mutations, headers
 .venv/bin/pytest tests/test_restart_persistence.py -v        # Restart simulation
+.venv/bin/pytest tests/test_metrics.py -v                    # Golden-signal metrics
+.venv/bin/pytest tests/test_notifications.py -v              # Webhook / email alerts
+.venv/bin/pytest tests/test_metrics_mc_dc.py -v              # MC/DC: D_mx1-D_mx5
+.venv/bin/pytest tests/test_notify_mc_dc.py -v               # MC/DC: D_nt1-D_nt6
 
 # With coverage report (pytest-cov is NOT in requirements.txt — install separately)
 .venv/bin/pip install pytest-cov
@@ -288,20 +308,31 @@ python -m pytest tests/ -v
 
 The structural suite is deliberately **brittle** because it should fail if a guard's logic changes — the condition truth table will no longer match expected outputs. This is intentional: any regression in security guards or restoration logic must surface as a test failure.
 
-**Test suite size: 614 tests** (collected 2026-08-27). Per-module coverage
-table below was **measured 2026-08-18** (re-measure needs `pytest-cov`, which
-is not in `requirements.txt`):
+**Test suite size: 713 tests** (measured 2026-12-20, Python 3.14.4). Per-module
+coverage below was measured the same day with `pytest-cov`; total statement
+coverage is **87%**:
 
-| Module | Coverage (2026-08-18) |
+| Module | Coverage (2026-12-20) |
 |--------|----------|
 | `input_filter.py` | 100% |
-| `statuspage/auth.py` | 97% |
-| `statuspage/services.py` | 98% |
-| `statuspage/db.py` | 90% |
+| `healthcheck.py` | 100% |
+| `statuspage/metrics.py` | 99% |
+| `statuspage/services.py` | 99% |
+| `statuspage/logging_setup.py` | 98% |
+| `statuspage/slack.py` | 94% |
+| `statuspage/auth.py` | 91% |
 | `statuspage/routes.py` | 89% |
-| `statuspage/config.py` | 88% |
-| `healthcheck.py` | 84% |
-| `app.py` | 74% |
+| `statuspage/db.py` | 88% |
+| `statuspage/config.py` | 85% |
+| `statuspage/notify.py` | 83% |
+| `statuspage/_healthcheck_impl.py` | 80% |
+| `app.py` | 68% |
+| `statuspage/healthcheck.py` | 67% |
+
+`statuspage/notify.py`'s uncovered lines are almost all transport error
+branches (SMTP auth rejection, `URLError` variants) that require a
+misbehaving relay to reach; the decision logic itself is fully MC/DC-proven
+under D_nt1–D_nt6.
 
 ---
 

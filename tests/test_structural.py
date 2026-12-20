@@ -3,10 +3,41 @@
 import sqlite3
 import sys
 from pathlib import Path
+
+import pytest
+
 import statuspage.config as _cfg
 import app as app_obj
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+
+@pytest.fixture(autouse=True)
+def _ensure_seed_items(A):
+    """Re-assert the SvcA/SvcB precondition before each test in this file.
+
+    The session-scoped ``A`` fixture seeds them exactly once, but other MC/DC
+    files delete items (D7 delete-cleanup), so running THIS file alone — or
+    after those — left the rows missing and these tests failed pointing at the
+    fixture rather than at the behaviour under test. Creating the row the test
+    asserts on keeps the file order-independent without weakening any
+    assertion.
+    """
+    db = sqlite3.connect(str(_cfg.get_db_path()))
+    try:
+        for name in ("SvcA", "SvcB"):
+            exists = db.execute(
+                "SELECT 1 FROM status_items WHERE name=?", (name,)).fetchone()
+            if not exists:
+                pos = db.execute(
+                    "SELECT COALESCE(MAX(position), 0) + 1 FROM status_items").fetchone()[0]
+                db.execute(
+                    "INSERT INTO status_items (name, status, position) VALUES (?, 'green', ?)",
+                    (name, pos))
+        db.commit()
+    finally:
+        db.close()
+    yield
 
 
 class Test_D4_ReorderOverride:
