@@ -268,8 +268,12 @@
 
                 <div class="form-row">
                     <label for="hcService">Target Service <span class="help-text">(optional link)</span></label>
-                    <input type="text" id="hcService" placeholder="e.g., Primary Internet (defaults to Check Name if blank)" maxlength="128">
-                    <small class="help-text">The status dashboard service to update when this healthcheck fails/recovers.</small>
+                    <input type="text" id="hcService" list="hcServiceOptions"
+                           placeholder="e.g., Primary Internet (defaults to Check Name if blank)"
+                           maxlength="128" autocomplete="off">
+                    <datalist id="hcServiceOptions"></datalist>
+                    <small class="help-text">The status dashboard service this check updates. Several checks
+                        (e.g. ICMP + HTTP) may target the same service — the service takes the worst of them.</small>
                 </div>
                 
                 <div class="form-row">

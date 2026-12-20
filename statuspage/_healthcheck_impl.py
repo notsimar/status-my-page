@@ -599,8 +599,36 @@ def _probe_result(name: str, hc: dict) -> dict:
             "sample": sample}
 
 
+# Worst-first ordering for combining several checks of one service.
+_STATUS_RANK = {"green": 0, "degraded": 1, "red": 2}
+
+
+def aggregate_service_status(states) -> str | None:
+    """Combine per-check states into one service status: worst known wins.
+
+    A service is only as healthy as its weakest check, so one red check must
+    not be masked by another check that is green. That masking was the actual
+    bug when multiple checks targeted one service: each check wrote the service
+    status itself, so the last writer won and a failing probe could be silently
+    overwritten by a passing one.
+
+    Unknown values are ignored (a check that has not run yet must not assert
+    health), and ``None`` means "no opinion" — the caller leaves the service
+    status untouched rather than inventing a green.
+
+        red      if any check is red
+        degraded if any check is degraded (no reds)
+        green    if every known check is green
+    """
+    known = [s for s in states if s in _STATUS_RANK]
+    if not known:
+        return None
+    return max(known, key=lambda s: _STATUS_RANK[s])
+
+
 def _run_due_checks(healthchecks: dict, due: list[str],
-                    fail_count: dict[str, int], next_fire: dict[str, float]) -> None:
+                    fail_count: dict[str, int], next_fire: dict[str, float],
+                    check_state: dict[str, str] | None = None) -> None:
     """Probe all due services concurrently, then apply results serially.
 
     Probes run in a bounded ThreadPoolExecutor (each is a subprocess or
@@ -608,8 +636,17 @@ def _run_due_checks(healthchecks: dict, due: list[str],
     other service's interval. State mutations (fail counters, status flips,
     next-fire scheduling) happen back on the caller's thread after all
     probes finish — same semantics as the previous serial loop.
+
+    ``check_state`` holds each check's last known status across cycles, and is
+    what lets several checks share one service: probes update their own entry,
+    and the service status is then the aggregate of every check pointing at it
+    (see ``aggregate_service_status``). A check that has never run is absent
+    from the dict and therefore contributes no opinion.
     """
     from concurrent.futures import ThreadPoolExecutor
+
+    if check_state is None:
+        check_state = {}
 
     targets = [(name, healthchecks[name]) for name in due if name in healthchecks]
     if not targets:
@@ -627,7 +664,7 @@ def _run_due_checks(healthchecks: dict, due: list[str],
         # Direct-mapped statuses bypass the retry counter entirely.
         if res["immediate_status"]:
             fail_count[name] = 0
-            _set_health_status(svc_name, res["immediate_status"])
+            check_state[name] = res["immediate_status"]
             next_fire[name] = time.time() + hc["interval"]
             continue
 
@@ -636,7 +673,7 @@ def _run_due_checks(healthchecks: dict, due: list[str],
             if fail_count.get(name, 0) > 0:
                 print(f"Healthcheck OK [{name} -> {svc_name}] {check_info} (recovered)")
             fail_count[name] = 0
-            _set_health_status(svc_name, "green")
+            check_state[name] = "green"
         else:
             # Unhealthy — increment counter. Severity per
             # severity_from_failures(): >=retries failures -> degraded,
@@ -647,7 +684,7 @@ def _run_due_checks(healthchecks: dict, due: list[str],
 
             if attempts >= threshold:
                 status = severity_from_failures(attempts, threshold)
-                _set_health_status(svc_name, status)
+                check_state[name] = status
                 print(f"Healthcheck FAIL [{name} -> {svc_name}] "
                       f"consecutive_failures={attempts} threshold={threshold} "
                       f"(red at {threshold * 3}) {check_info} -> {status}")
@@ -655,7 +692,27 @@ def _run_due_checks(healthchecks: dict, due: list[str],
         # Schedule next check for this service on its own interval
         next_fire[name] = time.time() + hc["interval"]
 
+    _apply_service_status(healthchecks, check_state)
     _persist_samples(results, len(targets))
+
+
+def _apply_service_status(healthchecks: dict, check_state: dict[str, str]) -> None:
+    """Write one aggregated status per service, after all probes in a cycle.
+
+    Services are only touched when at least one of their checks has reported at
+    least once, so adding a new check never resets an unrelated manual status.
+    """
+    per_service: dict[str, list[str]] = {}
+    for check_name, hc in healthchecks.items():
+        if check_name not in check_state:
+            continue                       # never probed -> no opinion
+        service = hc.get("service") or check_name
+        per_service.setdefault(service, []).append(check_state[check_name])
+
+    for service, states in per_service.items():
+        aggregate = aggregate_service_status(states)
+        if aggregate is not None:
+            _set_health_status(service, aggregate)
 
 
 def _persist_samples(results: list[dict], concurrency: int) -> None:
@@ -732,9 +789,14 @@ def _healthcheck_worker(stop_event: threading.Event | None = None):
               f"{lock_file_path} ({e!r}); proceeding unlocked")
         lock_file = None  # couldn't even open the lock file; proceed unlocked
 
-    # Track consecutive failures per service (for retry/backoff)
+    # Track consecutive failures per check (for retry/backoff)
     fail_count: dict[str, int] = {}
     next_fire: dict[str, float] = {}
+    # Last known status per CHECK (not per service). Several checks can target
+    # one service, so the service status is aggregated from these — see
+    # aggregate_service_status(). Persisting it across cycles is what lets
+    # checks on different intervals still contribute to the aggregate.
+    check_state: dict[str, str] = {}
 
     try:
         while not _shutdown.is_set():
@@ -754,6 +816,10 @@ def _healthcheck_worker(stop_event: threading.Event | None = None):
                 if name not in healthchecks:
                     del next_fire[name]
                     fail_count.pop(name, None)
+                    # Drop the removed check's opinion so it stops pinning the
+                    # service aggregate (e.g. a deleted red check must let the
+                    # service recover on the next cycle).
+                    check_state.pop(name, None)
 
             for name in healthchecks:
                 if name not in next_fire:
@@ -771,7 +837,7 @@ def _healthcheck_worker(stop_event: threading.Event | None = None):
             # per-name state dicts are only touched after all probes finish,
             # from this thread, so no extra locking is needed.
             due = [name for name, nf in next_fire.items() if now >= nf]
-            _run_due_checks(healthchecks, due, fail_count, next_fire)
+            _run_due_checks(healthchecks, due, fail_count, next_fire, check_state)
 
             # Sleep until the next service is due
             if next_fire:

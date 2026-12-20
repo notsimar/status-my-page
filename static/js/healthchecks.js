@@ -191,10 +191,31 @@ async function loadHealthchecks() {
         if (!res.ok) throw new Error('Failed to load');
         const data = await res.json();
         renderHealthchecks(data);
+        populateServiceOptions();
     } catch (err) {
         console.error('Failed to load healthchecks:', err);
         healthcheckTbody.innerHTML = '<tr><td colspan="7" class="error">Failed to load healthchecks</td></tr>';
     }
+}
+
+// Offer existing service names when linking a check. Several checks may target
+// the same service (ICMP + HTTP, say), and the service takes the worst of them;
+// the datalist exists so a typo cannot silently point a check at a service that
+// does not exist (which would make the check run and update nothing).
+async function populateServiceOptions() {
+    const list = document.getElementById('hcServiceOptions');
+    if (!list) return;
+    try {
+        const res = await fetch('/api/status');
+        if (!res.ok) return;
+        const items = await res.json();
+        list.innerHTML = '';
+        (items || []).forEach((item) => {
+            const opt = document.createElement('option');
+            opt.value = item.name;      // textContent-free: value only, safe
+            list.appendChild(opt);
+        });
+    } catch (_) { /* suggestions are optional */ }
 }
 
 function renderHealthchecks(checks) {

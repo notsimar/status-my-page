@@ -97,7 +97,7 @@ settings:
 
 
 #### `healthchecks` (optional)
-- **Type:** Dictionary keyed by service name
+- **Type:** Dictionary keyed by **check name** (not by service — see below)
 - **Purpose:** Automated background health checking via HTTP (`curl`), ICMP (`ping`), TCP, and SOAP endpoints.
 - **Supported types:**
   - `curl` (default): Performs an HTTP/HTTPS GET request using `curl`.
@@ -132,6 +132,51 @@ healthchecks:
     timeout: 15
     retries: 3
 ```
+
+#### Several checks per service
+
+A check is keyed by its own name and points at a service through the optional
+`service` field, so **one service may have any number of checks** — typically a
+different kind per check:
+
+```yaml
+healthchecks:
+  api-http:            # reachability
+    type: curl
+    url: https://api.example.com/health
+    service: API Gateway
+    interval: 30
+  api-tcp:             # port liveness, independent of the HTTP stack
+    type: tcp
+    host: api.example.com
+    port: 443
+    service: API Gateway
+    interval: 30
+  api-icmp:            # network path
+    type: ping
+    host: api.example.com
+    service: API Gateway
+    interval: 60
+```
+
+**Aggregation — the service takes the worst of its checks:**
+
+| Check states | Service status |
+|---|---|
+| any `red` | **red** |
+| any `degraded`, no red | **degraded** |
+| every check `green` | **green** |
+| no check has reported yet | *unchanged* (a new check never asserts health) |
+
+Each check keeps its own retry ladder (`retries` → degraded, `3 × retries` →
+red), and each check's last known result persists across cycles — so a check on
+a 300 s interval still constrains a service whose other check runs every 30 s.
+History and notifications record **one** transition per service, not one per
+check. Deleting a check removes its opinion, so a service can recover once its
+remaining checks are healthy.
+
+> Before this behaviour, each check wrote the service status itself and the last
+> writer won, so a passing check could silently mask a failing one.
 
 **HTTP (curl) options:**
 | Key | Description | Default |

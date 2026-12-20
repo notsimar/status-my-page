@@ -651,6 +651,53 @@ class Test_Dhc12_HealthchecksEnabledSwitch:
         assert should_pause is False, "Non-dict settings must not trigger pause"
 
 
+# ─── D_hc13: multi-check service aggregation ──────────────────────
+# Expression clarifier (statuspage/_healthcheck_impl.py, aggregate_service_status):
+#   known = [s for s in states if s in _STATUS_RANK]
+#   if not known:              return None
+#   return max(known, key=rank)
+#   C1 = at least one known state        (F => None: no opinion, status untouched)
+#   C2 = at least one red                (T => red, regardless of other checks)
+#   C3 = at least one degraded, no red   (T => degraded)
+#   (C2=F and C3=F with C1=T => every known check is green => green)
+# This is the decision that stops one check masking another: several checks may
+# target a single service, and the service must reflect its weakest check.
+class Test_Dhc13_MultiCheckAggregate:
+    """Prove each condition independently determines the service status."""
+
+    def _agg(self, states):
+        return _hc.aggregate_service_status(states)
+
+    def test_C1_false_no_known_state__none(self):
+        """C1=F -> None, so the caller leaves the service status alone."""
+        assert self._agg([]) is None
+        assert self._agg(["", None, "bogus"]) is None
+
+    def test_C2_true_red_dominates(self):
+        """C2=T -> red even when a green and a degraded check are present."""
+        assert self._agg(["red"]) == "red"
+        assert self._agg(["red", "green"]) == "red"
+        assert self._agg(["green", "degraded", "red"]) == "red"
+        # Order must not matter (the old last-writer-wins bug).
+        assert self._agg(["green", "red"]) == self._agg(["red", "green"])
+
+    def test_C3_true_degraded_without_red(self):
+        """C3=T -> degraded."""
+        assert self._agg(["degraded"]) == "degraded"
+        assert self._agg(["green", "degraded"]) == "degraded"
+        assert self._agg(["degraded", "green"]) == "degraded"
+
+    def test_both_false_all_green__green(self):
+        """C2=F, C3=F, C1=T -> every known check green -> green."""
+        assert self._agg(["green"]) == "green"
+        assert self._agg(["green", "green", "green"]) == "green"
+
+    def test_C1_true_unknown_values_excluded(self):
+        """Unknown entries neither force None nor change the outcome."""
+        assert self._agg(["green", "", None]) == "green"
+        assert self._agg(["red", "", None]) == "red"
+
+
 # ─── CLI entry point ──────────────────────────────────────
 
 if __name__ == "__main__":
