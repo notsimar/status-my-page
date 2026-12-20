@@ -2,7 +2,7 @@
 """HTTP routes for status-my-page."""
 from __future__ import annotations
 import sqlite3
-from flask import jsonify, render_template, session, request, abort
+from flask import jsonify, render_template, session, request, abort, Response
 
 import healthcheck as hc_module  # shared validation helpers
 from statuspage.auth import (
@@ -36,6 +36,7 @@ from statuspage.config import (
 )
 from statuspage import slack as slack_mod
 from statuspage.config import _save_slack
+from statuspage.db import get_connection
 import re
 from input_filter import InputRejected, validate_json_data, validate_name, validate_notes, validate_int_param
 
@@ -851,3 +852,156 @@ def api_settings_update():
 
     _save_settings(settings)
     return jsonify(res)
+
+
+# ── Webhook / email notifications ───────────────────────────────────
+
+@require_admin()
+def api_notifications_status():
+    """Admin: webhook + email configuration with secrets redacted."""
+    from statuspage import notify as notify_mod
+
+    return jsonify(notify_mod.public_config())
+
+
+@require_admin()
+def api_notifications_update():
+    """Admin: update webhook and/or SMTP relay settings.
+
+    ``POST /api/notifications`` accepting::
+
+        {"webhook": {"enabled": bool, "url": str, "secret": str,
+                     "clear_secret": true},
+         "email":   {"enabled": bool,
+                     "relay": {"host","port","security","username",
+                               "password","from_addr","clear_password": true},
+                     "recipients": "a@x,b@y"},
+         "clear_queue": true}
+
+    The relay password is write-only: omitting it keeps the stored value, and
+    it is never echoed back. Validation failures return 400 with a reason.
+    """
+    from statuspage import notify as notify_mod
+
+    data = validate_json_data(request.get_json(silent=True))
+    if not isinstance(data, dict):
+        return jsonify(error="Invalid JSON"), 400
+
+    conf = notify_mod.get_config()
+    try:
+        wh = data.get("webhook")
+        if isinstance(wh, dict):
+            if "url" in wh:
+                conf["webhook"]["url"] = notify_mod.normalize_webhook_url(wh["url"])
+            if "secret" in wh:
+                conf["webhook"]["secret"] = str(wh["secret"] or "")[:256]
+            if wh.get("clear_secret") is True:
+                conf["webhook"]["secret"] = ""
+            if "enabled" in wh:
+                if not isinstance(wh["enabled"], bool):
+                    return jsonify(error="webhook.enabled must be a boolean"), 400
+                conf["webhook"]["enabled"] = wh["enabled"]
+
+        em = data.get("email")
+        if isinstance(em, dict):
+            relay_in = em.get("relay")
+            if isinstance(relay_in, dict):
+                norm = notify_mod.normalize_relay(relay_in)
+                password = relay_in.get("password")
+                for key, value in norm.items():
+                    conf["email"]["relay"][key] = value
+                # Write-only field: absent/empty keeps the stored password.
+                if isinstance(password, str) and password != "":
+                    conf["email"]["relay"]["password"] = password[:256]
+                if relay_in.get("clear_password") is True:
+                    conf["email"]["relay"]["password"] = ""
+            if "recipients" in em:
+                conf["email"]["recipients"] = notify_mod.normalize_recipients(
+                    em["recipients"])
+            if "enabled" in em:
+                if not isinstance(em["enabled"], bool):
+                    return jsonify(error="email.enabled must be a boolean"), 400
+                conf["email"]["enabled"] = em["enabled"]
+
+        notify_mod.save_config(conf)
+    except notify_mod.NotifyError as exc:
+        return jsonify(error=str(exc)), 400
+
+    removed = notify_mod.clear_queue() if data.get("clear_queue") is True else 0
+    out = notify_mod.public_config()
+    if removed:
+        out["cleared"] = removed
+    return jsonify(ok=True, **out)
+
+
+@require_admin()
+def api_notifications_test():
+    """Admin: send one synthetic event to every enabled channel, synchronously.
+
+    Blocking on purpose — the operator is waiting for the verdict, and both
+    transports carry their own short timeouts.
+    """
+    from statuspage import notify as notify_mod
+
+    return jsonify(ok=True, results=notify_mod.send_test())
+
+
+# ── Per-check golden-signal metrics ─────────────────────────────────
+
+def _metrics_window() -> int:
+    """Parse the ?window=<minutes> parameter (upper bound applied in metrics)."""
+    from constants import METRICS_WINDOW_DEFAULT_MIN
+
+    raw = str(request.args.get("window", "")).strip()
+    if not raw:
+        return METRICS_WINDOW_DEFAULT_MIN
+    window = validate_int_param(raw, "window")
+    if window < 1:
+        raise InputRejected("window must be at least 1 minute", "window")
+    return window
+
+
+@require_admin()
+def api_metrics():
+    """Per-check SRE golden signals as JSON (latency, traffic, errors, saturation).
+
+    Admin-only: check names and service targets are internal topology, which
+    the public /api/healthchecks view already redacts. ``window`` is minutes
+    (default 60, capped in metrics.golden_signals); ``check`` narrows to one.
+    """
+    from statuspage.metrics import golden_signals
+
+    window = _metrics_window()
+    raw_check = request.args.get("check", "")
+    check_name = validate_name(raw_check, "check") if str(raw_check).strip() else None
+
+    return jsonify(golden_signals(get_connection(), window_minutes=window,
+                                  check_name=check_name))
+
+
+def metrics_prometheus():
+    """Prometheus text exposition of the golden signals.
+
+    Scrapers cannot carry an admin session + CSRF token, so this endpoint is
+    gated by a static bearer token in ``STATUS_METRICS_TOKEN`` and is disabled
+    (404, not 403) when that variable is unset — it stays invisible unless the
+    operator opts in. Token comparison is timing-safe.
+    """
+    import hmac
+    import os
+
+    from statuspage.metrics import golden_signals, prometheus_text
+
+    expected = (os.environ.get("STATUS_METRICS_TOKEN") or "").strip()
+    if not expected:
+        abort(404)
+
+    sent = request.headers.get("Authorization", "") or ""
+    if sent.lower().startswith("bearer "):
+        sent = sent[7:].strip()
+    if not hmac.compare_digest(sent, expected):
+        abort(403)
+
+    body = prometheus_text(golden_signals(get_connection(),
+                                          window_minutes=_metrics_window()))
+    return Response(body, mimetype="text/plain; version=0.0.4; charset=utf-8")

@@ -67,6 +67,11 @@ from statuspage.routes import (
     api_healthcheck_run,
     api_reorder,
     api_export_static,
+    api_metrics,
+    metrics_prometheus,
+    api_notifications_status,
+    api_notifications_update,
+    api_notifications_test,
 )
 
 
@@ -241,6 +246,19 @@ app.add_url_rule("/api/healthcheck/run", "api_healthcheck_run", api_healthcheck_
 app.add_url_rule("/api/reorder", "api_reorder", api_reorder, methods=["POST"])
 app.add_url_rule("/api/export/static", "api_export_static", api_export_static, methods=["GET", "POST"])
 
+# Per-check golden-signal metrics (SRE): JSON for the admin UI/ops,
+# Prometheus text for scrapers (token-gated, 404 unless configured).
+app.add_url_rule("/api/metrics", "api_metrics", api_metrics)
+app.add_url_rule("/metrics", "metrics_prometheus", metrics_prometheus)
+
+# Webhook / email (SMTP relay) notifications.
+app.add_url_rule("/api/notifications", "api_notifications_status",
+                 api_notifications_status, methods=["GET"])
+app.add_url_rule("/api/notifications", "api_notifications_update",
+                 api_notifications_update, methods=["POST"])
+app.add_url_rule("/api/notifications/test", "api_notifications_test",
+                 api_notifications_test, methods=["POST"])
+
 
 # ── Initialize DB and start healthchecks ───────────────────────────
 # Ensure DB tables exist and healthcheck thread is started when running under WSGI (e.g. Gunicorn).
@@ -269,6 +287,13 @@ init_rate_limit_db()
 if not os.environ.get("STATUS_DISABLE_HEALTHCHECKS"):
     configure_healthcheck_module()
     start_healthchecks()
+
+# Background drainer for the webhook/email outbox. Kept separate from the
+# healthcheck switch: delivery is independent of probing, and disabling it is
+# the only thing that makes alerting tests deterministic.
+if not os.environ.get("STATUS_DISABLE_NOTIFICATIONS"):
+    from statuspage.notify import start_notifier
+    start_notifier()
 
 
 # ── Main ───────────────────────────────────────────────────────────

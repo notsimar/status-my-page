@@ -18,6 +18,7 @@ from statuspage.db import (
     get_history,
     clear_history as db_clear_history,
 )
+from statuspage import notify as notify_mod
 from statuspage import slack as slack_mod
 
 
@@ -44,6 +45,8 @@ def toggle_item(item_id: int) -> dict | None:
             _move_to_group_edge(db, item_id, status)
         db.commit()
     slack_mod.enqueue_status_change(row["name"], old_status, status)
+    # Webhook/email alerts go out per transition (no digest batching).
+    notify_mod.enqueue_status_change(row["name"], old_status, status)
     return {"status": status}
 
 

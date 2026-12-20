@@ -40,6 +40,30 @@ CURL_MAX_REDIRS = 5                  # Max redirects for curl
 HEALTHCHECK_LOCK_STALE_SECONDS = 300
 HEALTHCHECK_LOCK_REFRESH_SECONDS = 30
 
+
+# ── Per-check golden-signal metrics ──────────────────────────────────
+# One row is written per probe attempt. Retention is per check, not global,
+# so one chatty check (short interval) cannot evict every other check's
+# samples — same reasoning as MAX_HISTORY_PER_ITEM being per item.
+MAX_SAMPLES_PER_CHECK = 1440      # 24h of samples at a 60s interval
+METRICS_WINDOW_DEFAULT_MIN = 60   # default aggregation window for /api/metrics
+METRICS_MAX_WINDOW_MIN = 10080    # 7d cap on the requested window (bounds the scan)
+
+# ── Notifications (generic webhook + email relay) ────────────────────
+# Unlike Slack (which batches a digest on logout), these are per-event
+# alerts for machines and on-call humans: they deliver promptly, so the
+# outbox is drained by a background thread rather than at logout.
+NOTIFY_MAX_QUEUE = 500            # rows kept in notification_outbox
+NOTIFY_MAX_ATTEMPTS = 5           # delivery attempts before the row is dropped
+NOTIFY_FLUSH_INTERVAL = 15        # seconds between background drain passes
+NOTIFY_HTTP_TIMEOUT = 10          # webhook POST timeout
+NOTIFY_SMTP_TIMEOUT = 10          # SMTP connect/read timeout
+NOTIFY_MAX_RECIPIENTS = 20
+NOTIFY_RETENTION_DAYS = 7         # delivered rows older than this are pruned
+NOTIFY_MAX_URL_LEN = 512
+NOTIFY_MAX_SUBJECT_LEN = 200
+
+
 # One-shot healthcheck run bounds (POST /api/healthcheck/run).
 # The background worker honors each check's full configured timeout and runs
 # concurrently; a one-shot "test now" run must NEVER stall the request, so it

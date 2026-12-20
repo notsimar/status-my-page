@@ -122,6 +122,79 @@
         </p>
     </div>
 
+    <!-- Webhook / Email Notifications Admin Panel -->
+    <div class="admin-section" id="notifyAdmin">
+        <h2 class="admin-section-title">Webhook &amp; Email Alerts</h2>
+
+        <div class="rss-admin-row">
+            <div class="switch" title="POST a JSON event to this URL on every status change">
+                <input type="checkbox" id="notifyWebhookEnabled">
+                <label for="notifyWebhookEnabled"></label>
+            </div>
+            <span id="notifyWebhookState" class="rss-state">—</span>
+            <code id="notifyWebhookUrl" class="rss-url">no webhook</code>
+        </div>
+        <div class="rss-admin-row" style="margin-top: 12px;">
+            <span class="rss-admin-label">Webhook URL</span>
+            <input type="text" id="notifyWebhookInput" class="slack-webhook-input"
+                   placeholder="https://example.com/hooks/status" autocomplete="off">
+        </div>
+        <div class="rss-admin-row" style="margin-top: 8px;">
+            <span class="rss-admin-label">Signing secret</span>
+            <input type="password" id="notifyWebhookSecret" class="slack-webhook-input"
+                   placeholder="optional HMAC-SHA256 key" autocomplete="new-password">
+        </div>
+
+        <div class="rss-admin-row" style="margin-top: 18px;">
+            <div class="switch" title="Email each status change through your SMTP relay">
+                <input type="checkbox" id="notifyEmailEnabled">
+                <label for="notifyEmailEnabled"></label>
+            </div>
+            <span id="notifyEmailState" class="rss-state">—</span>
+        </div>
+        <div class="rss-admin-row" style="margin-top: 12px;">
+            <span class="rss-admin-label">Relay host</span>
+            <input type="text" id="notifyRelayHost" class="slack-webhook-input"
+                   placeholder="smtp.example.com" autocomplete="off">
+            <span class="rss-admin-label">Port</span>
+            <input type="number" id="notifyRelayPort" class="slack-webhook-input"
+                   placeholder="587" min="1" max="65535" style="max-width: 90px;">
+            <span class="rss-admin-label">Security</span>
+            <select id="notifyRelaySecurity" class="slack-webhook-input" style="max-width: 130px;">
+                <option value="starttls">STARTTLS</option>
+                <option value="ssl">SSL/TLS</option>
+                <option value="none">None</option>
+            </select>
+        </div>
+        <div class="rss-admin-row" style="margin-top: 8px;">
+            <span class="rss-admin-label">Username</span>
+            <input type="text" id="notifyRelayUser" class="slack-webhook-input"
+                   placeholder="optional" autocomplete="off">
+            <span class="rss-admin-label">Password</span>
+            <input type="password" id="notifyRelayPass" class="slack-webhook-input"
+                   placeholder="leave blank to keep" autocomplete="new-password">
+        </div>
+        <div class="rss-admin-row" style="margin-top: 8px;">
+            <span class="rss-admin-label">From</span>
+            <input type="text" id="notifyRelayFrom" class="slack-webhook-input"
+                   placeholder="status@example.com" autocomplete="off">
+        </div>
+        <div class="rss-admin-row" style="margin-top: 8px;">
+            <span class="rss-admin-label">Recipients</span>
+            <input type="text" id="notifyRecipients" class="slack-webhook-input"
+                   placeholder="ops@example.com, oncall@example.com" autocomplete="off">
+        </div>
+        <div class="rss-admin-row" style="margin-top: 12px;">
+            <button type="button" id="notifySave" class="btn btn-small">Save</button>
+            <button type="button" id="notifySendTest" class="btn btn-small">Send test</button>
+            <span id="notifyResult" class="rss-state"></span>
+        </div>
+        <p class="rss-admin-label" style="margin-top: 8px; opacity: 0.7;">
+            Alerts are sent on every status change (unlike the Slack digest). The relay
+            password is stored in config.yaml (mode 0600) and is never shown again.
+        </p>
+    </div>
+
     <!-- UI Settings Admin Panel -->
     <div class="admin-section" id="settingsAdmin">
         <h2 class="admin-section-title">Page Settings</h2>
@@ -299,6 +372,7 @@
     <script src="/static/js/app.js"></script>
     <script src="/static/js/healthchecks.js"></script>
     <script src="/static/js/slack.js"></script>
+    <script src="/static/js/notifications.js"></script>
     <script>
         // Drag-and-drop reordering for admin items
         document.addEventListener('DOMContentLoaded', function() {

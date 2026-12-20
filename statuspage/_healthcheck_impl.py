@@ -17,6 +17,8 @@ import time
 from pathlib import Path
 from urllib.parse import urlparse
 
+from statuspage import metrics as metrics_mod
+
 # Default healthcheck settings
 HEALTHCHECK_INTERVAL_DEFAULT = 60
 HEALTHCHECK_TIMEOUT_DEFAULT = 10
@@ -279,8 +281,14 @@ def _run_ping_check(host: str, timeout: int) -> bool:
             text=True,
             timeout=max(timeout + 2, 5),
         )
-        return result.returncode == 0
-    except (subprocess.TimeoutExpired, FileNotFoundError, OSError):
+        if result.returncode != 0:
+            # ping exits 1 for "no reply" and 2 for a usage/name error.
+            metrics_mod.note_probe(
+                error_class="timeout" if result.returncode == 1 else "probe_error")
+            return False
+        return True
+    except (subprocess.TimeoutExpired, FileNotFoundError, OSError) as exc:
+        metrics_mod.note_probe(error_class=metrics_mod.classify_exception(exc))
         return False
 
 
@@ -290,7 +298,8 @@ def _run_tcp_check(host: str, port: int, timeout: int) -> bool:
     try:
         with socket.create_connection((host, port), timeout=timeout):
             return True
-    except (socket.timeout, ConnectionRefusedError, OSError):
+    except (socket.timeout, ConnectionRefusedError, OSError) as exc:
+        metrics_mod.note_probe(error_class=metrics_mod.classify_exception(exc))
         return False
 
 
@@ -334,30 +343,40 @@ def _run_soap_check(
             text=True,
             timeout=max(timeout + 5, CURL_MAX_REDIRS * 2 + 5),
         )
+        # curl's exit code is the precise failure classifier (DNS vs refused vs
+        # timeout vs TLS); the boolean return value throws that detail away.
+        metrics_mod.note_probe(
+            error_class=metrics_mod.classify_curl_rc(getattr(result, "returncode", 0)))
         stdout = result.stdout
         if not stdout or "\n" not in stdout:
+            metrics_mod.note_probe(error_class="no_response")
             return False, None
 
         parts = stdout.rsplit("\n", 1)
         resp_body = parts[0]
         code_str = parts[1].strip()
+        metrics_mod.note_probe(nbytes=len(resp_body))
 
         if not code_str.isdigit():
             return False, None
 
         code = int(code_str)
+        metrics_mod.note_probe(http_code=code)
         if code == 0 or code > 599:
             return False, None
 
         if code not in healthy_codes:
+            metrics_mod.note_probe(error_class=metrics_mod.classify_http(code))
             return False, code
 
         if expected_string and isinstance(expected_string, str) and expected_string.strip():
             if expected_string.strip() not in resp_body:
+                metrics_mod.note_probe(error_class="body_mismatch")
                 return False, code
 
         return True, code
-    except (subprocess.TimeoutExpired, FileNotFoundError, OSError):
+    except (subprocess.TimeoutExpired, FileNotFoundError, OSError) as exc:
+        metrics_mod.note_probe(error_class=metrics_mod.classify_exception(exc))
         return False, None
 
 
@@ -382,28 +401,40 @@ def _run_curl_check(url: str, timeout: int, failure_keyword: str = "", degraded_
             cmd,
             capture_output=True, text=True, timeout=max(timeout + 5, CURL_MAX_REDIRS * 2 + 5),
         )
-    except (subprocess.TimeoutExpired, FileNotFoundError, OSError):
+    except (subprocess.TimeoutExpired, FileNotFoundError, OSError) as exc:
+        metrics_mod.note_probe(error_class=metrics_mod.classify_exception(exc))
         return False, None, "red"
+
+    # curl's exit code classifies the failure (DNS/refused/timeout/TLS) with
+    # far more precision than "no HTTP status came back". getattr because tests
+    # (and any stubbed runner) supply results that only carry ``stdout``.
+    metrics_mod.note_probe(
+        error_class=metrics_mod.classify_curl_rc(getattr(result, "returncode", 0)))
 
     stdout = result.stdout or ""
     if "\n" not in stdout:
+        metrics_mod.note_probe(error_class="no_response")
         return False, None, "red"
     parts = stdout.rsplit("\n", 1)
     resp_body, code_str = parts[0], parts[1].strip()
+    metrics_mod.note_probe(nbytes=len(resp_body))
     if not code_str.isdigit():
         return False, None, "red"
     code = int(code_str)
+    metrics_mod.note_probe(http_code=code)
     if code == 0 or code > 599:
         return False, None, "red"
 
     # Red/failure keyword check has highest precedence
     if failure_keyword and isinstance(failure_keyword, str) and failure_keyword.strip():
         if failure_keyword.strip().lower() in resp_body.lower():
+            metrics_mod.note_probe(error_class="keyword_failure")
             return False, code, "red"
 
     # Degraded keyword check
     if degraded_keyword and isinstance(degraded_keyword, str) and degraded_keyword.strip():
         if degraded_keyword.strip().lower() in resp_body.lower():
+            metrics_mod.note_probe(error_class="keyword_failure")
             return False, code, "degraded"
 
     return True, code, "green"
@@ -474,6 +505,12 @@ def _set_health_status(name: str, desired_status: str):
             enqueue_status_change(name, current, desired_status, ts)
         except Exception as exc:
             print(f"Slack warning: queue failed for {name!r} ({exc})")
+        # Per-transition webhook/email alerts (no digest batching).
+        try:
+            from statuspage.notify import enqueue_status_change as notify_change
+            notify_change(name, current, desired_status, ts)
+        except Exception as exc:
+            print(f"Notify warning: queue failed for {name!r} ({exc})")
 
 
 # Max probes executed concurrently per worker cycle. Each probe is a short-
@@ -486,12 +523,19 @@ def _probe_result(name: str, hc: dict) -> dict:
     """Run ONE healthcheck probe (no DB writes, no shared-state mutation).
 
     Returns ``{"name", "svc_name", "is_healthy", "check_info",
-    "immediate_status"}``. ``immediate_status`` is set when the probe result
-    maps directly to a status (curl degraded keyword) instead of going
-    through the retry counter.
+    "immediate_status", "sample"}``. ``immediate_status`` is set when the probe
+    result maps directly to a status (curl degraded keyword) instead of going
+    through the retry counter. ``sample`` is the golden-signal observation for
+    this attempt (latency, error class, HTTP code, bytes, timeout-budget
+    ratio); the caller persists it, keeping probes side-effect free.
     """
     svc_name = hc.get("service") or name
+    check_type = hc.get("type") or "curl"
     immediate = None
+
+    metrics_mod.reset_probe_context()
+    started_at = metrics_mod.utc_now_iso()
+    started_mono = time.monotonic()
 
     if hc.get("type") == "ping":
         is_healthy = _run_ping_check(hc["host"], hc["timeout"])
@@ -519,8 +563,40 @@ def _probe_result(name: str, hc: dict) -> dict:
         if not is_healthy and res_status == "degraded":
             immediate = "degraded"
 
+    # ── Golden-signal observation for this attempt ──
+    latency_ms = round((time.monotonic() - started_mono) * 1000.0, 3)
+    detail = metrics_mod.take_probe_context()
+    http_code = detail.get("http_code")
+    ok = bool(is_healthy)
+    if ok:
+        error_class = ""
+    else:
+        # Probes note the precise cause (curl rc, socket error, body mismatch);
+        # fall back to the HTTP status class when a code actually came back.
+        # classify_http(None) yields "no_response", so it must NOT be consulted
+        # for non-HTTP probes (ping/tcp) — that made the final fallback dead
+        # code and labelled a dead ping as a response problem.
+        http_class = metrics_mod.classify_http(http_code) if http_code is not None else ""
+        error_class = detail.get("error_class") or http_class or "probe_error"
+    timeout_s = hc.get("timeout") or HEALTHCHECK_TIMEOUT_DEFAULT
+    # Saturation proxy: share of this check's own Timeout budget consumed.
+    budget_ratio = (round(min(latency_ms / (timeout_s * 1000.0), 1.0), 4)
+                    if timeout_s else None)
+
+    sample = {
+        "check_type": check_type,
+        "started_at": started_at,
+        "latency_ms": latency_ms,
+        "ok": ok,
+        "error_class": error_class,
+        "http_code": http_code,
+        "nbytes": detail.get("nbytes"),
+        "budget_ratio": budget_ratio,
+    }
+
     return {"name": name, "svc_name": svc_name, "is_healthy": is_healthy,
-            "check_info": check_info, "immediate_status": immediate}
+            "check_info": check_info, "immediate_status": immediate,
+            "sample": sample}
 
 
 def _run_due_checks(healthchecks: dict, due: list[str],
@@ -578,6 +654,46 @@ def _run_due_checks(healthchecks: dict, due: list[str],
 
         # Schedule next check for this service on its own interval
         next_fire[name] = time.time() + hc["interval"]
+
+    _persist_samples(results, len(targets))
+
+
+def _persist_samples(results: list[dict], concurrency: int) -> None:
+    """Write one golden-signal sample per probe attempt.
+
+    Deliberately best-effort: a metrics write must never cost a status flip,
+    so failures log and return instead of raising. ``concurrency`` is how many
+    probes this cycle ran at once, which (against the pool size) is the
+    pool-saturation proxy: 1.0 means the cycle saturated the probe pool.
+    """
+    if not results:
+        return
+    pool_sat = round(min(concurrency, _HC_PROBE_POOL_SIZE) / _HC_PROBE_POOL_SIZE, 4)
+    try:
+        with _HEALTH_LOCK:
+            conn = _health_db()
+            try:
+                for res in results:
+                    s = res.get("sample") or {}
+                    metrics_mod.record_sample(
+                        conn,
+                        check_name=res["name"],
+                        service=res.get("svc_name", ""),
+                        check_type=s.get("check_type", ""),
+                        started_at=s.get("started_at") or metrics_mod.utc_now_iso(),
+                        latency_ms=s.get("latency_ms"),
+                        ok=s.get("ok", False),
+                        error_class=s.get("error_class", ""),
+                        http_code=s.get("http_code"),
+                        nbytes=s.get("nbytes"),
+                        budget_ratio=s.get("budget_ratio"),
+                        pool_saturation=pool_sat,
+                    )
+                conn.commit()
+            finally:
+                conn.close()
+    except Exception as exc:
+        print(f"Healthcheck warning: could not record metrics samples ({exc})")
 
 
 def _healthcheck_worker(stop_event: threading.Event | None = None):

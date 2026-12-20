@@ -84,6 +84,66 @@ def create_history_table(db: sqlite3.Connection) -> None:
         pass  # column already exists
 
 
+def create_metrics_table(db: sqlite3.Connection) -> None:
+    """Create the per-check golden-signal sample table.
+
+    One row per probe *attempt* (not per state change): this is the raw
+    material for latency percentiles, error rates and saturation, which the
+    transition-only ``status_history`` table cannot express. Retention is
+    enforced per check at write time (see ``metrics.record_sample``).
+    """
+    db.execute(
+        """CREATE TABLE IF NOT EXISTS healthcheck_samples (
+            id              INTEGER PRIMARY KEY AUTOINCREMENT,
+            check_name      TEXT    NOT NULL,
+            service         TEXT    NOT NULL DEFAULT '',
+            check_type      TEXT    NOT NULL DEFAULT '',
+            started_at      TEXT    NOT NULL,
+            latency_ms      REAL,
+            ok              INTEGER NOT NULL DEFAULT 0,
+            error_class     TEXT    NOT NULL DEFAULT '',
+            http_code       INTEGER,
+            bytes           INTEGER,
+            budget_ratio    REAL,
+            attempt         INTEGER NOT NULL DEFAULT 1,
+            pool_saturation REAL
+        )"""
+    )
+    # Aggregation queries are always "one check, newest-first, inside a window".
+    db.execute(
+        "CREATE INDEX IF NOT EXISTS idx_hc_samples_check_time "
+        "ON healthcheck_samples (check_name, started_at)"
+    )
+    db.commit()
+
+
+def create_notification_table(db: sqlite3.Connection) -> None:
+    """Create the webhook/email delivery outbox.
+
+    Status changes are written here inside the same transaction that records
+    the change (so an alert can never be lost because a webhook was slow), and
+    a background drainer delivers them. ``attempts``/``last_error`` make
+    failures visible instead of silent.
+    """
+    db.execute(
+        """CREATE TABLE IF NOT EXISTS notification_outbox (
+            id         INTEGER PRIMARY KEY AUTOINCREMENT,
+            channel    TEXT    NOT NULL,
+            payload    TEXT    NOT NULL,
+            occurred   TEXT    NOT NULL,
+            attempts   INTEGER NOT NULL DEFAULT 0,
+            last_error TEXT    NOT NULL DEFAULT '',
+            delivered  INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT    NOT NULL
+        )"""
+    )
+    db.execute(
+        "CREATE INDEX IF NOT EXISTS idx_notify_pending "
+        "ON notification_outbox (delivered, id)"
+    )
+    db.commit()
+
+
 # ── Seeding & Sync ──────────────────────────────────────────────────
 
 def compute_seed_items() -> list[str]:
@@ -161,6 +221,8 @@ def init_db() -> None:
     print(action)
 
     create_history_table(db)
+    create_metrics_table(db)
+    create_notification_table(db)
     restore_history_from_yaml(db)
 
     db.commit()

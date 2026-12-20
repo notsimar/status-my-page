@@ -452,3 +452,13 @@ def _save_section(section: str, section_data: dict) -> None:
 def _save_settings(settings: dict) -> None:
     """Atomically write settings section into config.yaml with backup rotation."""
     _save_section("settings", settings)
+
+
+def _save_notifications(notify: dict) -> None:
+    """Atomically write the notifications section (webhook + email relay).
+
+    The relay password lands in config.yaml, which ``_write_config_atomic``
+    always chmods to 0600 — the same protection the admin password hash
+    relies on. It is never written to logs or returned by the API.
+    """
+    _save_section("notifications", notify)

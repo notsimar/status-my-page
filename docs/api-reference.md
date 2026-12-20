@@ -543,5 +543,136 @@ incoming webhook. Failed deliveries keep the queue for the next logout.
 
 ---
 
-*Document version: 1.4 | Last updated: 2026-08-27 | Author: Simar Sahni*
+## Per-Check Golden-Signal Metrics
+
+Every healthcheck probe attempt is recorded as one row in
+`healthcheck_samples` (latency, outcome, error class, HTTP code, response
+bytes, timeout-budget ratio, probe-pool saturation). This is separate from
+`status_history`, which only records state *transitions* and therefore cannot
+express percentiles or error rates.
+
+Retention is per check: `MAX_SAMPLES_PER_CHECK` (default 1440) newest rows,
+enforced on write. One-shot runs (`POST /api/healthcheck/run`) deliberately do
+**not** record samples, so manual "test now" clicks never pollute the series.
+
+### GET `/api/metrics` — Golden Signals (JSON, admin)
+
+| Param | Type | Default | Notes |
+|-------|------|---------|-------|
+| `window` | int (minutes) | 60 | Must be ≥ 1; capped at 10080 (7d) |
+| `check` | string | — | Narrow to one check name |
+
+```json
+{
+  "window_minutes": 60,
+  "generated_at": "2026-12-20T03:54:38.667479Z",
+  "checks": [{
+    "check": "api-good", "service": "API", "type": "curl", "samples": 4,
+    "latency_ms": {"p50": 6.44, "p95": 7.062, "p99": 7.062,
+                    "min": 5.761, "max": 7.062, "mean": 6.455},
+    "traffic":   {"checks": 4, "checks_per_min": 0.0667, "bytes_total": 60},
+    "errors":    {"count": 0, "rate_pct": 0.0, "by_class": {}},
+    "saturation": {"budget_ratio_mean": 0.0013, "budget_ratio_max": 0.0014,
+                    "pool_saturation_mean": 0.1562, "pool_saturation_max": 0.25}
+  }]
+}
+```
+
+Checks with no samples in the window are omitted rather than reported as zero.
+
+**Error classes:** `timeout`, `dns`, `refused`, `tls`, `http_5xx`, `http_4xx`,
+`body_mismatch`, `keyword_failure`, `no_response`, `probe_error`. curl exit
+codes supply the precise cause (6→dns, 7→refused, 28→timeout, 35/51/60→tls).
+
+### GET `/metrics` — Golden Signals (Prometheus text)
+
+Prometheus scrapers cannot carry an admin session plus CSRF token, so this
+endpoint uses a static bearer token:
+
+```bash
+export STATUS_METRICS_TOKEN=<token>       # required; endpoint 404s when unset
+curl -H "Authorization: Bearer $STATUS_METRICS_TOKEN" http://localhost:8920/metrics
+```
+
+Exposes `smp_check_latency_ms{check,service,type,quantile}`,
+`smp_check_traffic_checks`, `smp_check_traffic_bytes`, `smp_check_errors`,
+`smp_check_error_ratio`, `smp_check_saturation_budget_ratio`,
+`smp_check_saturation_pool`, `smp_check_samples`. Token comparison is
+timing-safe; a missing/wrong token returns 403, and an unconfigured endpoint
+returns 404 so it stays invisible unless opted in.
+
+---
+
+## Webhook & Email Alerts
+
+Two channels beyond Slack, both delivered **per status change** (no digest
+batching). Unlike Slack's logout digest, these are for machines and on-call
+humans, so a background drainer sends them promptly.
+
+Delivery is durable: the status change and its alert are written to
+`notification_outbox` in the same request, so a dead webhook or unreachable
+relay can never block or roll back a status mutation. Failed rows retry up to
+`NOTIFY_MAX_ATTEMPTS` (5) and keep `last_error` for inspection.
+
+### GET `/api/notifications` — Current Configuration (admin)
+
+Returns `{webhook, email, queued}`. Secrets are never echoed: the webhook URL
+is masked to `scheme://host/…` (tokens live in the path), and the relay reports
+`has_password: true|false` instead of the value.
+
+### POST `/api/notifications` — Update Configuration (admin + CSRF)
+
+```json
+{
+  "webhook": {"enabled": true, "url": "https://example.com/hooks/status",
+              "secret": "hmac-key", "clear_secret": false},
+  "email": {
+    "enabled": true,
+    "relay": {"host": "smtp.example.com", "port": 587, "security": "starttls",
+              "username": "status", "password": "•••", "from_addr": "status@example.com",
+              "clear_password": false},
+    "recipients": "ops@example.com, oncall@example.com"
+  },
+  "clear_queue": false
+}
+```
+
+| Field | Notes |
+|---|---|
+| `webhook.url` | `http://` or `https://` only; anything else is a 400 |
+| `webhook.secret` | optional; when set, every POST carries `X-SMP-Signature: sha256=<hex>` over the raw body |
+| `relay.security` | `starttls` (default), `ssl`, or `none` |
+| `relay.password` | **write-only** — omit or send `""` to keep the stored value; `clear_password: true` removes it |
+| `recipients` | comma/newline separated; validated; max 20 |
+
+The section persists to `config.yaml` (mode 0600, atomic write with backup
+rotation), which is where the relay password lives.
+
+### POST `/api/notifications/test` — Send a Test Event (admin + CSRF)
+
+Sends one synthetic `{"event": "test", ...}` to every enabled channel and
+returns per-channel results synchronously:
+
+```json
+{"ok": true, "results": {"webhook": {"ok": true, "error": ""},
+                          "email":   {"ok": true, "error": ""}}}
+```
+
+### Webhook payload
+
+```json
+{"event": "status_change", "service": "API",
+ "old_status": "green", "new_status": "degraded",
+ "old_label": "Operational", "new_label": "Degraded",
+ "occurred": "2026-12-20T04:05:27.373895Z", "source": "status-my-page"}
+```
+
+### Email format
+
+Subject `[Status] <service>: <new label>`; plain-text body with service,
+`old -> new`, timestamp, and an optional page URL.
+
+---
+
+*Document version: 1.6 | Last updated: 2026-12-20 | Author: Simar Sahni*
 
