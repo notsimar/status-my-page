@@ -33,6 +33,7 @@ if load_dotenv is not None:
 
 from flask import Flask
 
+from constants import MAX_REQUEST_BYTES
 from statuspage.config import (
     init_config_paths,
     load_config,
@@ -147,13 +148,30 @@ app.secret_key = _resolve_secret_key()
 # Session cookie hardening. HttpOnly is Flask's default; we pin SameSite=Lax
 # (CSRF defense-in-depth behind the CSRF token) and allow Secure to be
 # enabled per-deployment for HTTPS-fronted installs.
+#
+# MAX_CONTENT_LENGTH caps every request body before the view runs: without it
+# an unauthenticated POST /login with a multi-megabyte payload is buffered
+# into memory, which is a trivial exhaustion DoS on a small VPS.
 app.config.update(
     SESSION_COOKIE_HTTPONLY=True,
     SESSION_COOKIE_SAMESITE="Lax",
     SESSION_COOKIE_SECURE=bool(
         os.environ.get("STATUS_SECURE_COOKIES", "").lower() in ("1", "true", "yes")
     ),
+    MAX_CONTENT_LENGTH=MAX_REQUEST_BYTES,
 )
+
+
+@app.errorhandler(413)
+def handle_request_too_large(err):
+    """Return JSON for oversized bodies instead of Flask's HTML error page.
+
+    API clients (and the bundled JS) parse JSON; an HTML 413 surfaces as a
+    confusing "unexpected token <" rather than "your payload is too big".
+    """
+    from flask import jsonify
+    return jsonify(error=f"request body too large (max {MAX_REQUEST_BYTES} bytes)",
+                   limit_bytes=MAX_REQUEST_BYTES), 413
 
 # Initialize admin auth (requires STATUS_ADMIN_PASS_HASH env var)
 init_admin_auth()

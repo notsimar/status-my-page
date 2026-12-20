@@ -24,6 +24,15 @@ MAX_CSRF_FAILURES = 3           # Bad CSRF tokens before session wipe
 ADMIN_SESSION_IDLE_TIMEOUT = 300  # 5 min idle before admin session is wiped (sliding: resets on each authenticated request)
 
 
+# ── Request limits ──────────────────────────────────────────────────
+# Hard cap on any request body, enforced by Flask before the view runs.
+# Without it Werkzeug buffers an arbitrarily large body into memory, so an
+# unauthenticated POST /login with a huge payload is a trivial memory-exhaustion
+# DoS. 1 MiB is ~500x the largest legitimate payload (a 2000-char note) and
+# still leaves room for verbose healthcheck configs.
+MAX_REQUEST_BYTES = 1024 * 1024
+
+
 # ── Input validation limits ─────────────────────────────────────────
 MAX_TEXT_LENGTH = 2000          # Hard cap for free-text fields (notes, etc.)
 MAX_NAME_LENGTH = 128           # Service name max length

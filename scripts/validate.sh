@@ -223,6 +223,28 @@ fi
 DIRTY=$(git status --porcelain --untracked-files=no | wc -l | tr -d ' ')
 if [ "$DIRTY" -eq 0 ]; then ok "E3 tracked tree clean" "no modified tracked files"; else no "E3 tracked tree clean" "$DIRTY modified path(s)"; fi
 
+# Secret files must not be group/world readable. install.sh and dev-setup.sh
+# both chmod 0600, but a checkout can predate that (or be copied around), and
+# .env holds the admin hash + session-signing key. Checked as a mode bitmask so
+# it works for any umask.
+PERM_BAD=""
+for f in .env .env.local instance/.secret_key; do
+  [ -e "$f" ] || continue
+  MODE=$(stat -c '%a' "$f" 2>/dev/null || stat -f '%Lp' "$f" 2>/dev/null)
+  # Group/other bits are the final two octal digits. Compare them as a STRING:
+  # $((0600)) is parsed as octal 384, so arithmetic comparison flags 0600 as
+  # unsafe (it did, before this fix).
+  LAST2="${MODE: -2}"
+  if [ -n "$MODE" ] && [ "$LAST2" != "00" ]; then
+    PERM_BAD="$PERM_BAD $f=$MODE"
+  fi
+done
+if [ -z "$PERM_BAD" ]; then
+  ok "E6 secret file perms" ".env/.env.local/.secret_key are 0600"
+else
+  no "E6 secret file perms" "group/world readable:$PERM_BAD (run: chmod 600 …)"
+fi
+
 UNTRACKED=$(git status --porcelain --untracked-files=normal | grep -c '^??' || true)
 if [ "${UNTRACKED:-0}" -eq 0 ]; then
   ok "E4 no untracked files" "working tree fully committed"
