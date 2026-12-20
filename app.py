@@ -39,6 +39,7 @@ from statuspage.config import (
     get_server_host,
     get_server_port,
 )
+from statuspage.routes_static import api_export_static
 from statuspage.auth import init_admin_auth, init_rate_limit_db
 from statuspage.db import init_db
 from statuspage.healthcheck import configure_healthcheck_module, start_healthchecks
@@ -66,7 +67,6 @@ from statuspage.routes import (
     api_delete,
     api_healthcheck_run,
     api_reorder,
-    api_export_static,
     api_metrics,
     metrics_prometheus,
     api_notifications_status,
