@@ -1,115 +1,202 @@
-# status-my-page — Project Roadmap
+# status-my-page — Feature Roadmap
 
-**Date:** 2026-10-05 · **Commit reviewed:** `5886ffe` (main, clean tree)
-**Codebase:** ~6,650 LOC tracked (excluding `vendor/`), 20 test modules, 527 tests passing in 102s
+**Date:** 2026-12-20 · **Commit:** `e514cf0` (main, clean tree)
+**Codebase:** ~17,150 LOC tracked (excluding `vendor/`), 30 HTTP routes, 22 test
+modules (23 files incl. `conftest.py`), **713 tests** passing in ~83 s, 35
+MC/DC-proven decisions, 87% statement coverage.
+
+> Supersedes the 2026-10-05 roadmap. The Phase 0 items there are resolved or
+> reverted, the metrics/alerting backlog items shipped, and the files have grown
+> — the structural section is re-measured below, not assumed.
 
 ---
 
 ## Where the project stands
 
-A mature, security-conscious self-hosted status dashboard. Feature surface is
-wide — 3-state dashboard, background healthchecks (ping/tcp/curl/soap), SQLite
-WAL persistence, Slack digest outbox, static HTML export, install/deploy
-tooling, MC/DC structural test suite. Auth, CSRF, rate limiting, input
-filtering, and atomic config writes are all present and consistent; the last
-security review (`e20cea5`) closed the open findings.
+A self-hosted status dashboard whose differentiators are **communication
+honesty** and **zero-dependency delivery**: 3-state dashboard, background
+healthchecks (ping/tcp/curl/soap), SQLite/WAL persistence, per-check SRE
+metrics, webhook + email + Slack alerting, static HTML export, hardened auth
+(scrypt, rotating CSRF, per-IP lockout, mutation limits), atomic config writes,
+and a structural suite that proves security guards condition-by-condition.
 
-The dominant risk is **not** correctness or security — it's **structural debt
-and documentation drift**. The two largest files (`routes.py` 852 lines,
-`_healthcheck_impl.py` 749 lines) carry most of the coupling, and the docs
-have fallen behind the code in several places.
+Nothing on the correctness or security axis is open. The work remaining is
+**feature completeness against commercial status pages**, plus the structural
+debt that will slow every future feature.
 
-Verified this review: full suite green (`527 passed`), working tree clean,
-no CI configuration in the repo.
+### Shipped since the October review
 
----
+| Area | What landed | Evidence |
+|---|---|---|
+| Observability | Per-check golden signals — latency, traffic, classified errors, saturation — in `healthcheck_samples`; `/api/metrics` (JSON) + `/metrics` (Prometheus, bearer-token) | `statuspage/metrics.py`, 71 tests |
+| Alerting | Generic webhook (HMAC-signed) + email via user-configured SMTP relay, durable outbox with bounded retries | `statuspage/notify.py`, 61 tests + live SMTP/HTTP verification |
+| Test rigour | MC/DC extended to 35 decisions (D_nt1–6, D_mx1–5); the work found and fixed an unreachable error-classification branch | `docs/testing.md` |
+| Delivery assurance | Executable functional system-test spec: 32 requirements, 33 cases, traceability matrix, recorded 33/33 pass | `docs/functional-system-test-plan.md` |
 
-## Phase 0 — Ground truth (~1 day)
+### Competitive position
 
-Do this before any feature work; every later estimate assumes it.
+Two competitor classes — and we should not chase both:
 
-| # | Item | Why |
-|---|------|-----|
-| 0.1 | **Add CI** — GitHub Actions running `pytest` on push/PR, matrix over Python 3.9–3.14 | 527 tests with no CI is the largest single risk in the repo. `dev-setup.sh` already installs from `vendor/` wheels, so CI can be fully offline-deterministic. |
-| 0.2 | **Add `pytest-cov` to a `requirements-dev.txt`** | `docs/testing.md` says coverage must be installed separately and the numbers are from 2026-08-18. Make measurement a one-command operation. |
-| 0.3 | **Refresh `docs/testing.md`** — test count says 614, actual is 527 | Doc drift misleads planning. |
-| 0.4 | **Update `ARCHITECTURE_REVIEW.md`** — `routes.py` is 852 lines, not 984; the P0/P1 line references are stale | The review is otherwise high quality; keep it, re-baseline it. |
+- **Monitoring-first self-hosted** (Uptime Kuma, Gatus): ~40 probe types, 100+
+  notification providers, multi-region probes. They have won that market;
+  matching them makes this a worse Kuma.
+- **Communication-first hosted** (Atlassian Statuspage $29–$1,499/mo, Instatus):
+  incidents as objects, scheduled maintenance, subscribers, components/groups,
+  custom domain, uptime showcase, embeds.
 
----
-
-## Phase 1 — Structural debt (~1 week)
-
-Directly from `ARCHITECTURE_REVIEW.md` §5, still open.
-
-| # | Item | Detail |
-|---|------|--------|
-| 1.1 | **Split `statuspage/routes.py`** (P0) | 852 lines / 27 route handlers mixing public, admin, healthcheck-admin, validation helpers, and `generate_static_html`. Split into `routes_public.py` / `routes_admin.py` / `routes_static.py`. |
-| 1.2 | **Write the split plan before touching code** | The previous attempt (`ROUTES_REFACTOR_APPROACH.md`) was written, never wired in, then deleted as dead code (`9a98f46`). This time: plan doc in-repo, each extraction landed as its own commit with the suite green at every step. |
-| 1.3 | **Unify static export with the template** (P1) | `generate_static_html()` builds HTML by f-string while `index.html` mirrors the same markup. `1d65ab1` consolidated `static_fragment.html` — finish the job by rendering through Jinja so the two can't diverge again. |
-| 1.4 | **Split `_healthcheck_impl.py`** (749 lines) | Parsing / probing / worker-loop concerns in one file. The 2026-08 attempt failed to wire up; this time land parse → probe → worker as separate, actually-imported modules. |
-| 1.5 | **Hash-gate the startup archive** (P2) | `archive_db_snapshot()` writes JSON unconditionally on restart. Skip when the snapshot is byte-identical to the last one. |
-
-**Exit criterion:** no file over ~500 lines; static export and live page render
-from one source; suite still green.
+The gap matching this project's strengths is the **communication** axis: we
+already have the durable outbox, static export and hardened auth that Kuma and
+Gatus lack, and we are missing exactly what Statuspage charges for.
 
 ---
 
-## Phase 2 — Documentation truth (~2 days)
+## Roadmap at a glance
 
-| # | Item | Detail |
-|---|------|--------|
-| 2.1 | **Purge removed RSS/feed references** | Commit `5886ffe` removed `/feed.xml` and the `rss` probe type. `docs/walkthrough-2026-08-21.md` still documents `feed_treats_as_unfetchable()` as live behavior. Historical walkthroughs should carry a "superseded" banner rather than read as current. |
-| 2.2 | **Audit all 6 docs against the code** | `docs/{architecture,api-reference,configuration,deployment-guide,scripts-and-maintenance,testing}.md` were last rebased 2026-08-27; the codebase has moved since. |
-| 2.3 | **Document the `healthcheck.py` / `_healthcheck_impl.py` shim** | The `sys.modules` aliasing (P3 in the review) is load-bearing for tests and unexplained in the README. |
-| 2.4 | **Decide the fate of `ARCHITECTURE_REVIEW.md`** | It's a point-in-time review that's now drifting. Either archive it under `docs/archive/` with a date stamp, or convert P0–P3 into tracked Phase 1 items. |
+| Phase | Theme | Items | Effort |
+|---|---|---|---|
+| **E** | Enablers & sustaining | E1 routes split, E2 probe split, E3–E8 hygiene | ~1.5 weeks |
+| **1** | Incident communication | F1 incidents, F2 maintenance, F3 templates | ~2–3 weeks |
+| **2** | Reliability evidence | F4 uptime/SLA, F5 latency charts, F6 badges/embed | ~1–2 weeks |
+| **3** | Reach & trust | F7 subscribers, F8 API tokens, F9 audit log, F10 branding | ~3–4 weeks |
+| **4** | Structure & scale | F11 groups, F12 multi-page, F13 5-state model | ~3 weeks |
+| **5** | Exploratory | F14 export publishing, F15 2FA, F16 routing/quiet hours | TBD |
 
----
-
-## Phase 3 — Operational hardening (~3 days)
-
-| # | Item | Detail |
-|---|------|--------|
-| 3.1 | **Release tagging + `CHANGELOG.md`** | `scripts/build_release.sh` builds `dist/status-my-page-<version>.tar.gz` but there's no version file or changelog. Wire a single `VERSION` source into the build script and the README. |
-| 3.2 | **Trim `vendor/`** | 13 MB of wheels committed for 9 dependencies, including macOS wheels for platforms the app doesn't target. Keep the linux/py3.11+ set; document how to regenerate. |
-| 3.3 | **Docker image verification in CI** | A `Dockerfile` exists and has never been built automatically. Add a build step to the CI matrix. |
-| 3.4 | **Backup/restore smoke test** | `scripts/backup.sh` + `backup_db.py` have no end-to-end test. A restore test is cheap insurance on the one thing that protects all user state. |
+Recommended order: **E → 1 → 2 → 3 → 4**.
 
 ---
 
-## Phase 4 — Feature backlog (only after Phase 1 lands)
+## E — Enablers & sustaining work
 
-The review's own advice: don't add admin endpoints while `routes.py` is a
-monolith. Once it's split, candidates in rough value order:
+Not features, but every later item lands in these files.
 
-1. **Maintenance windows** — a scheduled "expect disruption" state so planned
-   work doesn't page anyone. The history table already has `event_type`.
-2. **Subscriber notifications beyond Slack** — email/webhook digests reusing the
-   existing persistent outbox in `statuspage/slack.py`.
-3. **Uptime / response-time history** — healthchecks record state but not
-   latency; a sparkline per service is a natural extension.
-4. **Per-item status-page grouping** — for larger estates, group services into
-   sections instead of one flat list.
-5. **Bulk admin operations** — the review explicitly gates this on the Phase 1
-   split.
+| # | Item | Why it blocks | Effort |
+|---|---|---|---|
+| E1 | **Split `routes.py` (1006 lines)** into public / admin / healthcheck / static modules | Every new endpoint lands in a file already over budget; two consecutive features grew it 852 → 1006. A completed 4-way plan exists in `backup/phase0-a28e961` (dropped commit) — reuse it | M |
+| E2 | **Split `_healthcheck_impl.py` (865 lines)** | Phase 2 charts and Phase 4's state model both extend probe/worker code | M |
+| E3 | **Unify static export with the template** | `generate_static_html()` still builds the page shell by f-string while `index.html` mirrors it; row markup and CSS are already unified, the shell can still diverge | S |
+| E4 | **Hash-gate the startup archive** | `archive_db_snapshot()` writes JSON on every restart; skip byte-identical snapshots | S |
+| E5 | **Release tagging + `CHANGELOG.md`** | `scripts/build_release.sh` builds a tarball but there is no `VERSION` source or changelog | S |
+| E6 | **Trim `vendor/`** | 13 MB of wheels for 9 deps, including macOS wheels for untargeted platforms | S |
+| E7 | **Backup/restore smoke test** | `scripts/backup.sh` + `backup_db.py` have no end-to-end test — cheap insurance on the one thing protecting all state | S |
+| E8 | **Restore CI** | A GitHub Actions workflow was written then reverted; the 713-test suite currently runs only when someone remembers | S |
+| E9 | **Doc re-audit** | `docs/{architecture,configuration,deployment-guide,scripts-and-maintenance}.md` last rebased 2026-08-27; `walkthrough-2026-08-21.md` still describes removed RSS behaviour and needs a "superseded" banner | M |
+
+**Rule that must not be broken again:** a module lands only in the commit that
+imports it. The previous splits were written, never wired, drifted, and were
+deleted as dead code (`9a98f46`).
+
+---
+
+## Phase 1 — Incident communication
+
+The core of what Statuspage sells, and what our outbox already supports.
+
+| # | Feature | Description | Effort | Acceptance |
+|---|---|---|---|---|
+| F1 | **Incidents as first-class objects** | Lifecycle (Investigating → Identified → Monitoring → Resolved), timeline of markdown updates, affected services, public incident history. Replaces "a status plus a free-text note" | L | Operator opens/updates/resolves an incident; public page shows the timeline; resolved incidents move to a Past Incidents list; service status changes are recorded on the incident |
+| F2 | **Maintenance windows** | One-off or recurring windows; services show "Under maintenance"; alerts suppressed for affected services | M | A window suppresses alerts, shows on the page, auto-clears at end time; recurring windows survive restart |
+| F3 | **Incident templates** | Pre-written update bodies per incident type, selectable when posting | S | Template selectable in admin UI; populated text editable before publish |
+
+Depends on: nothing structurally. Extends alerting (alerts should reference the
+incident, not just the service).
+
+## Phase 2 — Reliability evidence
+
+The data is already collected; this phase turns it into proof.
+
+| # | Feature | Description | Effort | Acceptance |
+|---|---|---|---|---|
+| F4 | **Uptime % + SLA reporting** | 7d / 30d / 90d uptime per service from `healthcheck_samples`; optional public "Uptime Showcase" | M | Percentages match a hand-computed value for a seeded window; window selectable |
+| F5 | **Latency charts** | Per-service sparkline; p50/p95 over the selected window | M | Chart renders from real samples; no second data path beside the metrics API |
+| F6 | **Badges + embed widget** | SVG status/uptime/latency badges (shields.io style) and a compact embeddable snippet | S | `/badge/<service>.svg` returns valid SVG; embed snippet reflects current overall state |
+
+Depends on: F4 before F6; F4 and F5 share one aggregation path — build together.
+
+## Phase 3 — Reach & trust
+
+| # | Feature | Description | Effort | Acceptance |
+|---|---|---|---|---|
+| F7 | **Subscribers** | Self-service email subscribe, double opt-in, per-service subscription, one-click unsubscribe by token | L | Confirmation mail sent; confirmed subscribers receive incident/status mail; unsubscribe works without login |
+| F8 | **API tokens** | Scoped tokens so CI/automation can set status or open incidents without an admin session | S | Token can toggle a service but not change config; revocation is immediate |
+| F9 | **Audit log** | Who changed what (status, config, notifications), distinct from per-service history | M | Every admin mutation records actor, action, target, timestamp; viewable in admin |
+| F10 | **Branding** | Page title, description, favicon; documented reverse-proxy custom domain | S | Configurable; live page and static export both use them |
+
+Depends on: F7 needs F1 (subscribers follow incidents, not just status flips) and
+reuses the notification outbox.
+
+## Phase 4 — Structure & scale
+
+| # | Feature | Description | Effort | Acceptance |
+|---|---|---|---|---|
+| F11 | **Groups / sections** | Named sections (per product, per region) | M | Services render under their group; ordering respected; export matches |
+| F12 | **Multiple status pages** | One instance, several pages (internal/public) with their own service subsets | L | Each page has its own services, branding and URL |
+| F13 | **5-state model** | Add `maintenance` and `partial_outage` to green/degraded/red | M | Cycle and API accept 5 states; migration maps old values; export/notes logic updated |
+
+Depends on: F13 is cheaper after F2 (which introduces the maintenance state);
+F12 needs F11.
+
+## Phase 5 — Exploratory (not committed)
+
+| # | Idea | Value | Blocker |
+|---|---|---|---|
+| F14 | Scheduled static-export publishing (S3 / GitHub Pages) | Turns the unique export into a CDN delivery path | Needs a credential story (F8) |
+| F15 | Admin 2FA | Closes the last auth gap vs Uptime Kuma | Better after F9 |
+| F16 | Per-severity channel routing + quiet hours | Reduces alert noise | Needs F7's subscriber model |
 
 ---
 
 ## Explicitly not planned
 
-- **Reintroducing RSS/Atom** — deliberately removed in `5886ffe`.
-- **Database migration to Postgres** — SQLite in WAL mode is the right size for
-  this problem; `db.py` is 415 lines and well covered.
-- **A frontend framework** — 735 lines of vanilla JS with no build step is a
-  feature, not a limitation, for a self-hosted single-page dashboard.
+| Item | Reason |
+|---|---|
+| **Reintroducing RSS/Atom** | Removed deliberately in `5886ffe`; static export covers the machine-readable-feed need better |
+| **40 probe types** (DNS, keyword-JSON, Docker, game servers) | That is Uptime Kuma's market; our probes exist to drive status, not to be a monitoring suite |
+| **100+ notification providers** | Webhook + email + Slack cover integration through one generic webhook |
+| **Postgres migration** | SQLite/WAL is correctly sized and well covered |
+| **A frontend framework** | ~1,875 lines of vanilla JS with no build step (no npm, no bundler, no lockfile) is a feature for a single-binary self-hosted deployment |
+| **SSO / RBAC / i18n** | Single-operator tool; configuration surface without a requester |
+
+---
+
+## Sequencing rationale
+
+1. **E before 1.** `routes.py` is 1006 lines and every Phase 1 endpoint lands in
+   it. A week here saves rework on every later item.
+2. **1 before 2.** Incidents and maintenance define *what counts as downtime* and
+   which windows to exclude. Computing SLA before those rules exist yields
+   numbers we must recompute.
+3. **2 before 3.** Badges and charts are the cheapest visible payoff and reuse
+   existing aggregates; subscribers (F7) is the largest single feature and
+   benefits from a settled incident model.
+4. **4 last.** Groups, multi-page and the 5-state model reshape schema and UI
+   broadly; doing them once the admin surfaces are stable avoids a third rewrite.
+
+## Risks
+
+| Risk | Impact | Mitigation |
+|---|---|---|
+| F1 widens into full incident management | Phase 1 slips | Cap at communication: no paging, no on-call, no escalation — Statuspage's own model |
+| F7 makes us an email sender | Deliverability, abuse, compliance | Double opt-in, unsubscribe tokens, per-instance rate cap; document SPF/DNS expectations |
+| F13 touches every status comparison | Regression across UI/export/tests | Land `maintenance` first (F2), migrate in one commit, keep `STATUS_SORT_ORDER` the single mapping point |
+| Enablers skipped under feature pressure | Debt compounds | Treat E1/E2 as release-blocking for Phase 2 |
 
 ---
 
 ## Success metrics
 
-| Metric | Now | Target |
-|--------|------|--------|
-| Tests in CI | 0 | 527, every push |
-| Largest source file | 852 lines (`routes.py`) | < 500 |
-| Test count in docs | 614 (actual 527) | exact |
-| Modules with measured coverage | 0 automated | all, via CI artifact |
-| Docs last rebased | 2026-08-27 | current with code |
+| Metric | Baseline (2026-12-20) | Target |
+|---|---|---|
+| Requirements with a functional system test | 32 / 32 | maintained |
+| Tests in CI | 713 local, **0 in CI** | 713 on every push (E8) |
+| Largest source file | 1006 (`routes.py`) | < 500 (E1) |
+| MC/DC-proven decisions | 35 | grows with every guard |
+| Statement coverage | 87% | ≥ 90% |
+| Statuspage-core gaps (incidents, maintenance, subscribers, components, custom domain) | 5 of 5 missing | 0 of 5 |
+
+> **Highest-leverage small item:** CI (E8). The suite is thorough but nothing
+> runs it on push — an afternoon of work to close the largest gap in the
+> project's assurance story.
+
+---
+
+*Document version: 2.0 | Last updated: 2026-12-20 | Author: Simar Sahni*
