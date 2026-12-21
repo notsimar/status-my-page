@@ -132,8 +132,56 @@ DEFAULT_SOAP_ENVELOPE = (
 )
 
 
+def _first_key(mapping: dict, *keys, default=""):
+    """Return the first present key's value, else ``default``.
+
+    The config accepts historical aliases (`failure_string`, `fail_keyword`,
+    `degraded_string`, `service_name`, `item_name`, ...) so older config.yaml
+    files keep working. Writing ``details.get("a", details.get("b", ...))`` by
+    hand produced unreadable nested calls; this keeps the alias lists scannable.
+    """
+    for key in keys:
+        if key in mapping and mapping[key] is not None:
+            return mapping[key]
+    return default
+
+
+def _codes_or_default(value) -> set[int]:
+    """Coerce ``healthy_codes`` to a set of ints, defaulting to {200}.
+
+    Tolerant on purpose: this runs on every worker cycle, so a malformed value
+    must not raise. A check whose codes are unusable is better treated as
+    "expect 200" than as a crash that takes the whole loop down.
+    """
+    codes: set[int] = set()
+    for item in value or [200]:
+        try:
+            codes.add(int(item))
+        except (TypeError, ValueError):
+            continue
+    return codes or {200}
+
+
+def _common_fields(check_type: str, name: str, service: str,
+                   interval: int, timeout: int, retries: int) -> dict:
+    """The fields every check kind shares (everything but its probe target)."""
+    return {
+        "type": check_type,
+        "service": service or name,
+        "interval": max(interval, 1),
+        "timeout": max(timeout, 1),
+        "retries": max(retries, 1),
+    }
+
+
 def _parse_healthchecks() -> dict[str, dict]:
-    """Reload healthchecks from config.yaml on every call so edits take effect."""
+    """Reload healthchecks from config.yaml on every call so edits take effect.
+
+    Returns a dict keyed by CHECK name (not service): several checks may point at
+    one service, and the worker aggregates their results. Entries that fail
+    validation are skipped rather than aborting the whole parse — one bad stanza
+    must not stop every other check from running.
+    """
     if _LOAD_CONFIG is None or _CONFIG_PATH is None:
         raise RuntimeError("Healthcheck not configured. Call configure_healthcheck() first.")
     try:
@@ -151,16 +199,17 @@ def _parse_healthchecks() -> dict[str, dict]:
     for name, details in hc_raw.items():
         if not isinstance(details, dict):
             continue
+        check_name = str(name).strip()
 
         check_type = str(details.get("type", "")).strip().lower()
         url = details.get("url")
         host = details.get("host")
-        soap_action = details.get("soap_action", details.get("action", ""))
-        soap_body = details.get("body", details.get("envelope", ""))
-        expected_string = details.get("expected_string", details.get("expected", ""))
-        failure_keyword = details.get("failure_keyword", details.get("failure_string", details.get("fail_keyword", "")))
-        degraded_keyword = details.get("degraded_keyword", details.get("degraded_string", details.get("deg_keyword", "")))
-        target_service = details.get("service", details.get("service_name", details.get("item", details.get("item_name", ""))))
+        soap_action = _first_key(details, "soap_action", "action")
+        soap_body = _first_key(details, "body", "envelope")
+        expected_string = _first_key(details, "expected_string", "expected")
+        failure_keyword = _first_key(details, "failure_keyword", "failure_string", "fail_keyword")
+        degraded_keyword = _first_key(details, "degraded_keyword", "degraded_string", "deg_keyword")
+        target_service = _first_key(details, "service", "service_name", "item", "item_name")
         target_service = str(target_service).strip() if target_service else ""
 
         # Auto-detect check_type if not explicitly set
@@ -198,13 +247,10 @@ def _parse_healthchecks() -> dict[str, dict]:
             target_host = target_host.strip()
             if not _safe_host(target_host):
                 continue
-            healthchecks[name.strip()] = {
-                "type": "ping",
+            healthchecks[check_name] = {
+                **_common_fields("ping", check_name, target_service,
+                                 interval, timeout_val, retries),
                 "host": target_host,
-                "service": target_service or name.strip(),
-                "interval": max(interval, 1),
-                "timeout": max(timeout_val, 1),
-                "retries": max(retries, 1),
             }
         elif check_type == "tcp":
             target_host = host or url
@@ -216,14 +262,11 @@ def _parse_healthchecks() -> dict[str, dict]:
                 continue
             if target_port is None or not _safe_port(int(target_port)):
                 continue
-            healthchecks[name.strip()] = {
-                "type": "tcp",
+            healthchecks[check_name] = {
+                **_common_fields("tcp", check_name, target_service,
+                                 interval, timeout_val, retries),
                 "host": target_host,
                 "port": int(target_port),
-                "service": target_service or name.strip(),
-                "interval": max(interval, 1),
-                "timeout": max(timeout_val, 1),
-                "retries": max(retries, 1),
             }
         elif check_type in ("curl", "soap"):
             if not url or not isinstance(url, str) or not url.strip():
@@ -231,43 +274,21 @@ def _parse_healthchecks() -> dict[str, dict]:
             if not _safe_url(url.strip()):
                 continue
 
-            healthy_codes = details.get("healthy_codes", [200])
-            codes = set()
-            for c in healthy_codes:
-                try:
-                    codes.add(int(c))
-                except (TypeError, ValueError):
-                    pass
-            if not codes:
-                codes = {200}
-
+            entry = {
+                **_common_fields(check_type, check_name, target_service,
+                                 interval, timeout_val, retries),
+                "url": url.strip(),
+                "failure_keyword": str(failure_keyword).strip() if failure_keyword else "",
+                "degraded_keyword": str(degraded_keyword).strip() if degraded_keyword else "",
+                "healthy_codes": _codes_or_default(details.get("healthy_codes")),
+            }
             if check_type == "soap":
-                healthchecks[name.strip()] = {
-                    "type": "soap",
-                    "url": url.strip(),
+                entry.update({
                     "soap_action": str(soap_action).strip() if soap_action else "",
                     "body": str(soap_body) if soap_body else "",
                     "expected_string": str(expected_string).strip() if expected_string else "",
-                    "failure_keyword": str(failure_keyword).strip() if failure_keyword else "",
-                    "degraded_keyword": str(degraded_keyword).strip() if degraded_keyword else "",
-                    "service": target_service or name.strip(),
-                    "interval": max(interval, 1),
-                    "timeout": max(timeout_val, 1),
-                    "retries": max(retries, 1),
-                    "healthy_codes": codes,
-                }
-            else:
-                healthchecks[name.strip()] = {
-                    "type": "curl",
-                    "url": url.strip(),
-                    "failure_keyword": str(failure_keyword).strip() if failure_keyword else "",
-                    "degraded_keyword": str(degraded_keyword).strip() if degraded_keyword else "",
-                    "service": target_service or name.strip(),
-                    "interval": max(interval, 1),
-                    "timeout": max(timeout_val, 1),
-                    "retries": max(retries, 1),
-                    "healthy_codes": codes,
-                }
+                })
+            healthchecks[check_name] = entry
 
     return healthchecks
 

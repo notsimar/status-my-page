@@ -208,6 +208,19 @@ def api_reorder():
 # ── Healthcheck Admin Routes ────────────────────────────────────────
 
 VALID_HC_TYPES = ["curl", "ping", "tcp", "soap"]
+
+# Probe fields owned by each check type. On a type change, every field not in
+# the new type's set is dropped, so a tcp -> curl switch cannot leave host/port
+# behind. Fields absent from every set here (type, service, interval, timeout,
+# retries, name) are universal and always survive.
+PROBE_FIELDS_BY_TYPE = {
+    "curl": {"url", "healthy_codes", "failure_keyword", "degraded_keyword"},
+    "soap": {"url", "healthy_codes", "failure_keyword", "degraded_keyword",
+             "soap_action", "body", "expected_string"},
+    "ping": {"host"},
+    "tcp": {"host", "port"},
+}
+ALL_PROBE_FIELDS = set().union(*PROBE_FIELDS_BY_TYPE.values())
 # Numeric bounds: (field, min, max) for admin-supplied tuning values
 HC_NUMERIC_BOUNDS = [
     ("interval", 1, 3600),
@@ -325,24 +338,23 @@ def api_healthchecks_create():
             return jsonify(error=err), 400
         hc_config["url"] = url
 
-        if check_type in ("curl", "soap"):
-            if check_type == "soap":
-                soap_action = data.get("soap_action", "").strip()
-                if soap_action:
-                    hc_config["soap_action"] = soap_action
-                body = data.get("body", "").strip()
-                if body:
-                    hc_config["body"] = body
-                expected_string = data.get("expected_string", "").strip()
-                if expected_string:
-                    hc_config["expected_string"] = expected_string
+        if check_type == "soap":
+            soap_action = data.get("soap_action", "").strip()
+            if soap_action:
+                hc_config["soap_action"] = soap_action
+            body = data.get("body", "").strip()
+            if body:
+                hc_config["body"] = body
+            expected_string = data.get("expected_string", "").strip()
+            if expected_string:
+                hc_config["expected_string"] = expected_string
 
-            failure_keyword = data.get("failure_keyword", "").strip()
-            if failure_keyword:
-                hc_config["failure_keyword"] = failure_keyword
-            degraded_keyword = data.get("degraded_keyword", "").strip()
-            if degraded_keyword:
-                hc_config["degraded_keyword"] = degraded_keyword
+        failure_keyword = data.get("failure_keyword", "").strip()
+        if failure_keyword:
+            hc_config["failure_keyword"] = failure_keyword
+        degraded_keyword = data.get("degraded_keyword", "").strip()
+        if degraded_keyword:
+            hc_config["degraded_keyword"] = degraded_keyword
 
         codes, err = _clean_healthy_codes(data.get("healthy_codes"))
         if err:
@@ -517,17 +529,24 @@ def _apply_healthchecks_update(name: str, data: dict):
         return jsonify(error=err), 400
     hc_config.update(numeric)
 
-    # Remove fields no longer relevant for the new type
-    if new_type not in ("curl", "soap"):
-        for f in ("url", "healthy_codes", "soap_action", "body", "expected_string", "failure_keyword", "degraded_keyword"):
-            hc_config.pop(f, None)
-    if new_type in ("curl", "soap"):
-        hc_config.pop("host", None)
-        hc_config.pop("port", None)
-    if new_type != "tcp":
-        hc_config.pop("port", None)
-    if new_type not in ("ping", "tcp"):
-        hc_config.pop("host", None)
+    # Drop every probe field the new type does not own. Without this, a
+    # tcp -> curl switch keeps host/port (or curl -> ping keeps url), leaving a
+    # config that contradicts itself and a parser that reads whichever field it
+    # looks for first. One ownership table replaces four overlapping pops.
+    owned = PROBE_FIELDS_BY_TYPE.get(new_type, set())
+    for field in ALL_PROBE_FIELDS - owned:
+        hc_config.pop(field, None)
+
+    # A type change wipes the old target, so the payload must supply a new one.
+    # Without this check the endpoint stored a targetless entry, which
+    # _parse_healthchecks then skips — the check would vanish from the worker
+    # with no error anywhere. The create endpoint already rejects that shape;
+    # update used to accept it silently.
+    required_target = {"curl": "url", "soap": "url", "ping": "host", "tcp": "host"}[new_type]
+    if not hc_config.get(required_target):
+        return jsonify(error=f"changing type to '{new_type}' requires '{required_target}'"), 400
+    if new_type == "tcp" and hc_config.get("port") is None:
+        return jsonify(error="changing type to 'tcp' requires 'port'"), 400
 
     # Save
     existing[name] = hc_config

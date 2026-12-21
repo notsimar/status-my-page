@@ -480,6 +480,64 @@ class TestHealthcheckUpdate:
         assert r.status_code == 200
         assert "body" not in _read_hc_yaml()[name]
 
+    def test_type_change_drops_fields_the_new_type_does_not_own(self, admin, clean_hc):
+        """soap -> curl must not keep soap_action/body/expected_string.
+
+        Those keys were previously left behind on a type change: the old cleanup
+        only removed fields for types *outside* curl/soap, so switching to curl
+        kept every soap-only key. The parser ignores them for curl, but they show
+        up in the admin UI's (hidden) soap inputs and make the stored config
+        contradict its own `type`. PROBE_FIELDS_BY_TYPE now drops anything the
+        new type does not own.
+        """
+        name = _name("UpdSoapToCurl")
+        assert _mutate(admin, "POST", "/api/healthchecks",
+                       {"name": name, "type": "soap", "url": "http://a/",
+                        "soap_action": "urn:x", "body": "<x/>",
+                        "expected_string": "OK"}).status_code == 200
+        assert _mutate(admin, "PUT", f"/api/healthchecks/{name}",
+                       {"type": "curl", "url": "http://b/"}).status_code == 200
+
+        stored = _read_hc_yaml()[name]
+        assert stored["type"] == "curl"
+        assert stored["url"] == "http://b/"
+        for stale in ("soap_action", "body", "expected_string"):
+            assert stale not in stored, f"{stale} survived a soap -> curl switch"
+
+    def test_type_change_without_a_target_is_rejected(self, admin, clean_hc):
+        """A targetless type change must 400, not store dead config.
+
+        A type change replaces the probe target, so omitting the new URL used to
+        persist an entry with no `url`: the endpoint returned 200, and
+        _parse_healthchecks then skipped it — a check that silently stops
+        running, with nothing in the UI or logs to say so.
+        """
+        name = _name("UpdSoapNoTarget")
+        assert _mutate(admin, "POST", "/api/healthchecks",
+                       {"name": name, "type": "soap", "url": "http://a/"}).status_code == 200
+
+        r = _mutate(admin, "PUT", f"/api/healthchecks/{name}", {"type": "curl"})
+        assert r.status_code == 400
+        assert "url" in r.get_json()["error"]
+
+        # And the stored entry is untouched by the rejected request.
+        stored = _read_hc_yaml()[name]
+        assert stored["type"] == "soap"
+        assert stored["url"] == "http://a/"
+
+    def test_type_change_tcp_to_curl_drops_host_port(self, admin, clean_hc):
+        """The original reason the cleanup existed: host/port must not linger."""
+        name = _name("UpdTcpToCurl")
+        assert _mutate(admin, "POST", "/api/healthchecks",
+                       {"name": name, "type": "tcp", "host": "example.com",
+                        "port": 443}).status_code == 200
+        assert _mutate(admin, "PUT", f"/api/healthchecks/{name}",
+                       {"type": "curl", "url": "http://a/"}).status_code == 200
+
+        stored = _read_hc_yaml()[name]
+        assert "host" not in stored and "port" not in stored
+        assert stored["url"] == "http://a/"
+
 
 # ── Delete endpoint ────────────────────────────────────────────────
 
