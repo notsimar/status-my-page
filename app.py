@@ -170,11 +170,22 @@ def handle_request_too_large(err):
     confusing "unexpected token <" rather than "your payload is too big".
     """
     from flask import jsonify
+    from statuspage.logging_setup import request_id
     return jsonify(error=f"request body too large (max {MAX_REQUEST_BYTES} bytes)",
+                   status=413, request_id=request_id(),
                    limit_bytes=MAX_REQUEST_BYTES), 413
 
 # Initialize admin auth (requires STATUS_ADMIN_PASS_HASH env var)
 init_admin_auth()
+
+
+# ── Error handling ─────────────────────────────────────────────────
+# JSON for API paths, a styled page for browsers, tracebacks persisted with the
+# request id, and sqlite contention mapped to 503 + Retry-After. Registered
+# after the code-specific handlers above so those keep precedence.
+from statuspage.errors import install_error_handlers
+
+install_error_handlers(app)
 
 
 # ── Admin session idle expiry (5 min sliding per login) ────────────
@@ -212,7 +223,8 @@ from input_filter import InputRejected
 @app.errorhandler(InputRejected)
 def handle_input_rejected(err: InputRejected):
     from flask import jsonify
-    return jsonify(error=err.reason), 400
+    from statuspage.logging_setup import request_id
+    return jsonify(error=err.reason, status=400, request_id=request_id()), 400
 
 
 # ── Security headers ───────────────────────────────────────────────
