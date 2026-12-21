@@ -161,7 +161,7 @@ All mutation endpoints enforce a **three-layer security gate** (applied by the
 `require_admin()` decorator in `statuspage/auth.py`):
 1. `session.get("admin")` — Must be authenticated as admin
 2. `check_csrf()` — Valid X-CSRF-Token header matching session token
-3. `check_mutation_rate(ip)` — Max **60** mutations per IP in a 60-second window (`MUTATION_MAX`/`MUTATION_WINDOW`)
+3. `check_mutation_rate(ip)` — Max **60** mutations per IP in a 60-second window (`MUTATION_MAX`/`MUTATION_WINDOW`). Reads (`GET`/`HEAD`/`OPTIONS`) are **not** counted, so polling an admin read endpoint can never lock the operator out of mutations.
 
 All three failure modes return **`403 Forbidden`** — deliberately uniform so the
 server never reveals which guard tripped. The failed guard is distinguished for
@@ -241,6 +241,10 @@ Saves or updates freeform note text for a specific service. The change is record
 }
 ```
 
+`notes` is **required**. Send `{"notes": ""}` to clear the text; a body without
+the key is rejected so a client that forgets the field cannot silently erase an
+existing note.
+
 **Response Body:**
 ```json
 {
@@ -248,7 +252,7 @@ Saves or updates freeform note text for a specific service. The change is record
 }
 ```
 
-**Status Codes:** `200 OK` | `403 Forbidden` (uniform for all guard failures — see [Error Responses](#error-responses)) | `429 Too Many Requests`
+**Status Codes:** `200 OK` | `400 Bad Request` (`notes` missing or invalid) | `403 Forbidden` (uniform for all guard failures — see [Error Responses](#error-responses)) | `404 Not Found` | `429 Too Many Requests`
 
 ### POST `/api/add` — Create New Service Item
 
@@ -280,7 +284,7 @@ The new item is inserted at the next available position and history entry record
 
 ### POST `/api/delete/<item_id>` — Remove Service Item
 
-Permanently deletes a service item and its associated history entries. Compacts positions of remaining items.
+Permanently deletes a service item and its associated history entries. Compacts positions of remaining items. Every healthcheck that targets the deleted item — whether through its `service` field or by carrying the item's name as an unlinked check — is removed from `config.yaml` in the same operation; checks that merely share the name but target another service are left alone.
 
 **Request Parameters:**
 - `item_id` (path): Integer ID of the service to delete
@@ -347,7 +351,7 @@ Where keys are item IDs (strings) and values are zero-based integer positions.
 
 ### POST `/api/healthchecks` — Create Healthcheck
 
-Registers a background healthcheck for a service. `type` is one of `curl` (default), `ping`, `tcp`, `soap`; when omitted it is auto-detected from the payload (`host`+`port`→`tcp`, `host`→`ping`, `url`→`curl` or `soap`). Numeric fields are bound-checked (`interval` 1–3600, `timeout` 1–300, `retries` 1–10).
+Registers a background healthcheck for a service. `type` is one of `curl` (default), `ping`, `tcp`, `soap`; when omitted it is auto-detected from the payload (`host`+`port`→`tcp`, `host`→`ping`, `url`→`curl` or `soap`). Numeric fields are bound-checked (`interval` 1–3600, `timeout` 1–300, `retries` 1–10) and must be whole numbers — `2.9` is rejected rather than truncated. `name` is the check's key in the URL, so `/` is rejected (a name the `DELETE`/`PUT` routes cannot address would be unmanageable).
 
 **Request Body:**
 ```json
@@ -364,7 +368,9 @@ Registers a background healthcheck for a service. `type` is one of `curl` (defau
 Other types: `soap` takes `url` (+ `soap_action`/`body`/`expected_string`/`healthy_codes`); `ping`/`tcp` take `host` (+ `port` for tcp).
 
 **`service` (optional):** the status item this check updates; when blank the
-check name is used. It is *not* a unique key — **several checks may target one
+check name is used. It is validated as a display name (letters, digits, space,
+`-`, `_`, `.`, `/`, `@`, `()`, `'`; max 128 characters), though it does not have
+to exist: a check whose target item is missing simply reports nowhere. It is *not* a unique key — **several checks may target one
 service**, typically one per kind:
 
 ```json

@@ -140,6 +140,35 @@ building with status labels. Uses the shared `_FakeSlack` webhook from
 - Add item via API → init_db() re-seeds → item survives
 - Add then delete item → init_db() → item stays gone (no re-addition)
 
+### Bug-scrub regressions — `tests/test_bug_scrub_fixes.py` (18 tests)
+
+Pins the defects found by the 2026-12-21 scrub — each one passed every other
+test in the suite:
+
+- **D_cfg1** — config read-modify-save is serialised across *processes*
+  (`config_write_lock`): two forked children must not hold the lock at once,
+  and six concurrent read-modify-saves must leave all six keys on disk. With
+  only the in-process `threading.Lock`, 7 of 30 creates that returned `200`
+  never reached `config.yaml` under `gunicorn --workers 2`.
+- **D_cfg2** — deleting a status item prunes healthchecks by *effective
+  target*: checks linked through `service` are removed, while a check that
+  merely shares the item's name but targets another service survives.
+- **D_rl1** — authenticated reads do not consume the mutation budget (70
+  `GET /api/metrics` followed by a mutation still succeeds), while writes are
+  still capped.
+- **D_hc1** — a healthcheck name containing `/` is rejected; it used to be
+  creatable and then permanently unaddressable by `PUT`/`DELETE`.
+- **D_id1** — ids above 2^63 return a JSON 404 rather than an `OverflowError`
+  500 HTML page.
+- **D_n1** — `POST /api/notes` without a `notes` key is a 400 and leaves the
+  stored note untouched (`{"notes": ""}` still clears it).
+- **D_val1** — fractional `port`/`timeout` are rejected instead of truncated;
+  `service` is validated as a display name.
+- **D_auth1** — anonymous `POST /logout` does not flush the Slack outbox;
+  an authenticated logout still does.
+
+Order-independent, but it forks, so it needs the `fork` start method (POSIX).
+
 ### Input Filter — `tests/test_input_filter.py` (100% coverage)
 
 80+ assertions covering:
@@ -181,6 +210,7 @@ cd ~/Developer/status-my-page
 .venv/bin/pytest tests/test_notifications.py -v              # Webhook / email alerts
 .venv/bin/pytest tests/test_metrics_mc_dc.py -v              # MC/DC: D_mx1-D_mx5
 .venv/bin/pytest tests/test_notify_mc_dc.py -v               # MC/DC: D_nt1-D_nt6
+.venv/bin/pytest tests/test_bug_scrub_fixes.py -v            # Regressions: D_cfg*, D_rl1, D_hc1, D_id1, D_n1, D_val1, D_auth1
 
 # With coverage report (pytest-cov is NOT in requirements.txt — install separately)
 .venv/bin/pip install pytest-cov

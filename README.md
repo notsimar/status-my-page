@@ -453,7 +453,7 @@ python3 -c "from werkzeug.security import generate_password_hash; print(generate
 
 ### Database persistence & backups
 
-The SQLite database (`instance/status.db`) is the single source of truth for all services, statuses, notes, positions, and history. `config.yaml` provides provisioning input for new items and initial configuration; the `healthchecks:`, `slack:`, and `settings:` sections are additionally maintained at runtime by the admin API (atomic writes with backup rotation) and are read from disk on every use.
+The SQLite database (`instance/status.db`) is the single source of truth for all services, statuses, notes, positions, and history. `config.yaml` provides provisioning input for new items and initial configuration; the `healthchecks:`, `slack:`, and `settings:` sections are additionally maintained at runtime by the admin API (atomic writes with backup rotation, and an exclusive `instance/.config.lock` around each read-modify-save so concurrent gunicorn workers cannot overwrite each other's changes) and are read from disk on every use.
 
 When healthchecks are updated via the admin API:
 1. Current `config.yaml` → `.bak1`
