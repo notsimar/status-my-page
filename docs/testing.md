@@ -169,6 +169,28 @@ test in the suite:
 
 Order-independent, but it forks, so it needs the `fork` start method (POSIX).
 
+### Observability — `tests/test_observability.py` (27 tests)
+
+Pins the logging/error-handling contract:
+
+- **O1 request ids** — generated when absent (32-hex), caller-supplied ids
+  echoed and written to the access line, hostile ids (`"><script>`) replaced
+  rather than logged.
+- **O2 5xx severity** — a 500 is logged at `ERROR` in `access.log`, so
+  `grep ERROR logs/access.log` finds incidents without reading every line.
+- **O3 exception persistence** — unhandled exceptions are written to
+  `app.log` with traceback and request id, and the client body contains
+  neither the exception text nor a stack trace.
+- **O4/O5 envelopes** — API paths answer JSON for 404/405/500/503 (including
+  `/metrics`, which a scraper cannot parse as HTML); browsers get
+  `templates/error.html`; SQLite contention is `503` + `Retry-After`.
+- **O6 rotation** — backup count honoured, a handler reopens a file rotated by
+  another process, and two spawned writers can share one file without the
+  rollover race that makes the stock handler raise `FileNotFoundError`.
+- **O7 configuration** — `STATUS_LOG_LEVEL` / `STATUS_LOG_MAX_BYTES` /
+  `STATUS_LOG_BACKUPS` parsing (with fallbacks) and handler re-pointing when
+  `init_logging()` runs again.
+
 ### Input Filter — `tests/test_input_filter.py` (100% coverage)
 
 80+ assertions covering:
@@ -211,6 +233,7 @@ cd ~/Developer/status-my-page
 .venv/bin/pytest tests/test_metrics_mc_dc.py -v              # MC/DC: D_mx1-D_mx5
 .venv/bin/pytest tests/test_notify_mc_dc.py -v               # MC/DC: D_nt1-D_nt6
 .venv/bin/pytest tests/test_bug_scrub_fixes.py -v            # Regressions: D_cfg*, D_rl1, D_hc1, D_id1, D_n1, D_val1, D_auth1
+.venv/bin/pytest tests/test_observability.py -v               # Request ids, log rotation, error envelopes
 
 # With coverage report (pytest-cov is NOT in requirements.txt — install separately)
 .venv/bin/pip install pytest-cov

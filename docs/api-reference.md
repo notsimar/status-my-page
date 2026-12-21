@@ -436,13 +436,31 @@ Generates and downloads a self-contained static HTML file with inlined styles an
 
 ## Error Responses
 
-All error responses return JSON:
+The shape depends on who is asking — decided by the path, not by content
+negotiation, so the bundled JS and `curl` always get something they can parse:
+
+- **API paths** (`/api/...` and `/metrics`) always answer with JSON, including
+  errors Flask raises itself (unknown endpoint, wrong method, oversized body):
 
 ```json
 {
-  "error": "message describing the failure"
+  "error": "human-readable message",
+  "status": 404,
+  "request_id": "9f2c1d7e5a4b4c8f9e0d1a2b3c4d5e6f"
 }
 ```
+
+- **Browser paths** render a small styled page with the same status, message and
+  request id, plus a link back to the dashboard.
+
+Every response — success or error — carries an **`X-Request-ID`** header. Send
+your own (`X-Request-ID: trace-1234`) and it is echoed and written to
+`access.log`, provided it matches `[A-Za-z0-9._-]{8,64}`; anything else is
+replaced with a generated id so a caller cannot forge log lines.
+
+Unhandled exceptions return a generic `500`: the traceback and the exception
+text go to `logs/app.log` under the same request id and are never sent to the
+client.
 
 | Status Code             | Meaning                    | Typical Cause                              |
 |-------------------------|----------------------------|--------------------------------------------|
@@ -450,8 +468,12 @@ All error responses return JSON:
 | `401 Unauthorized`      | Not authenticated          | Bad credentials on `POST /login` |
 | `403 Forbidden`         | Authenticated but denied / admin gate failed | Admin + CSRF mutations: `X-Auth-Error` header says which guard (`not-logged-in` / `csrf` / `rate-limited`) |
 | `404 Not Found`         | Resource does not exist    | Invalid item_id, history disabled, endpoint disabled |
+| `405 Method Not Allowed`| Wrong HTTP method          | `GET` on a `POST`-only endpoint |
 | `409 Conflict`          | Duplicate resource         | Healthcheck name already exists |
+| `413 Payload Too Large` | Body exceeded the cap      | Request body over `MAX_REQUEST_BYTES` (1 MiB); payload carries `limit_bytes` |
 | `429 Too Many Requests` | Rate limit exceeded        | Login lockout (5 failed logins in 30s window) |
+| `500 Internal Server Error` | Unhandled exception    | Bug or unexpected state; the body stays generic, the traceback is in `logs/app.log` under the same request id |
+| `503 Service Unavailable` | Database contended       | Another writer holds SQLite's write lock; includes `Retry-After: 2` |
 
 ---
 

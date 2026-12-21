@@ -79,7 +79,7 @@ Not features, but every later item lands in these files.
 | E5 | **Release tagging + `CHANGELOG.md`** | `scripts/build_release.sh` builds a tarball but there is no `VERSION` source or changelog | S |
 | E6 | **Trim `vendor/`** | 13 MB of wheels for 9 deps, including macOS wheels for untargeted platforms | S |
 | E7 | **Backup/restore smoke test** | `scripts/backup.sh` + `backup_db.py` have no end-to-end test — cheap insurance on the one thing protecting all state | S |
-| E8 | **Restore CI** | A GitHub Actions workflow was written then reverted; the 767-test suite currently runs only when someone remembers | S |
+| E8 | **Restore CI** | A GitHub Actions workflow was written then reverted; the 794-test suite currently runs only when someone remembers | S |
 | E9 | **Doc re-audit** | `docs/{architecture,configuration,deployment-guide,scripts-and-maintenance}.md` last rebased 2026-08-27; `walkthrough-2026-08-21.md` still describes removed RSS behaviour and needs a "superseded" banner | M |
 
 **Rule that must not be broken again:** a module lands only in the commit that

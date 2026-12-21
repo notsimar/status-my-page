@@ -210,6 +210,9 @@ remaining checks are healthy.
 | `STATUS_NO_ARCHIVE=1` | Disable DB archival on server restart | No | (any value) | Use only for development/testing |
 | `STATUS_TRUST_PROXY=1` | Trust `X-Forwarded-For` header for client IP resolution | No | — | Enable **only** behind a reverse proxy that *overwrites* (not appends to) the header. Default off: direct clients cannot spoof IPs into access.log or dodge per-IP rate limits |
 | `STATUS_SECURE_COOKIES=1` | Set the `Secure` flag on session cookies | No | — | Enable on HTTPS deployments |
+| `STATUS_LOG_LEVEL` | Minimum level written to `access.log` / `app.log` | No | `INFO` | One of `DEBUG`/`INFO`/`WARNING`/`ERROR`; anything else falls back to `INFO` |
+| `STATUS_LOG_MAX_BYTES` | Rotate a log file once it reaches this size | No | `5242880` (5 MiB) | Values below 1024 are ignored (treated as unset) |
+| `STATUS_LOG_BACKUPS` | Rotated files kept per log | No | `3` | `0` keeps only the live file |
 | `STATUS_DISABLE_HEALTHCHECKS=1` | Don't start the background healthcheck worker | No | — | Development/testing only |
 | `STATUS_SLACK_WEBHOOK_URL` | Slack incoming webhook fallback | No | `https://hooks.slack.com/...` | Used when `slack.webhook_url` is unset in config.yaml (config wins if both set) |
 

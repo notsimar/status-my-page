@@ -192,7 +192,7 @@ app.py                      # composition root: app factory, route table, header
     ├── healthcheck.py       # integration facade; loads implementation from _healthcheck_impl.py
     ├── _healthcheck_impl.py # worker thread, bounded probe pool, curl/ping/tcp/soap dispatch
     ├── slack.py             # persistent Slack outbox + digest flush on logout
-    └── logging_setup.py     # structured access.log / app.log (5 MB x 3 rotation)
+    └── logging_setup.py     # structured access.log / app.log (rotating, per-request ids)
 constants.py                 # shared tunables (timeouts, caps, ports)
 (healthcheck.py at repo root = top-level compatibility alias for statuspage.healthcheck)
 ```
