@@ -408,12 +408,26 @@ def delete_item(db: sqlite3.Connection, item_id: int) -> str | None:
     for i, r in enumerate(remaining):
         db.execute("UPDATE status_items SET position = ? WHERE id = ?", (i, r["id"]))
 
-    # Prune healthcheck config for the deleted item
-    from statuspage.config import _load_healthchecks, _save_healthchecks
-    hcs = _load_healthchecks()
-    if name in hcs:
-        del hcs[name]
-        _save_healthchecks(hcs)
+    # Prune healthcheck config for the deleted item.
+    #
+    # Healthchecks are keyed by *check* name and linked to an item through the
+    # optional `service` field, so the item name is NOT the key that identifies
+    # a dependent check. Matching on the name alone left every check that links
+    # via `service` behind as an orphan (probing forever, reporting nowhere,
+    # showing a link badge to a service that no longer exists) while deleting a
+    # check that merely shared the name but targeted another service. Prune by
+    # the effective target instead: `service` when set, the check name otherwise.
+    from statuspage.config import (
+        _load_healthchecks, _save_healthchecks, config_write_lock,
+    )
+    with config_write_lock():
+        hcs = _load_healthchecks()
+        doomed = [check_name for check_name, cfg in hcs.items()
+                  if (cfg.get("service") or check_name) == name]
+        if doomed:
+            for check_name in doomed:
+                del hcs[check_name]
+            _save_healthchecks(hcs)
 
     return name
 

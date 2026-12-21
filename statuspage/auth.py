@@ -283,13 +283,17 @@ def require_admin(require_csrf: bool = True, require_rate_limit: bool = True):
             ip = request.remote_addr or ""
             if not session.get("admin"):
                 return _deny("not-logged-in", "Not authenticated")
+            is_mutation = request.method not in ("GET", "HEAD", "OPTIONS")
             # CSRF only applies to state-changing methods (GET/HEAD/OPTIONS
             # are read-only; requiring a token on reads would also burn the
             # single-use token on every admin page asset request).
-            needs_csrf = require_csrf and request.method not in ("GET", "HEAD", "OPTIONS")
+            needs_csrf = require_csrf and is_mutation
             if needs_csrf and not check_csrf():
                 return _deny("csrf", "Request rejected (CSRF)")
-            if require_rate_limit and not check_mutation_rate(ip):
+            # The budget is for MUTATIONS only. Counting reads let a dashboard
+            # polling GET /api/metrics exhaust it and lock the admin out of
+            # toggling or saving anything for the rest of the window.
+            if require_rate_limit and is_mutation and not check_mutation_rate(ip):
                 return _deny("rate-limited", "Too many requests, slow down")
             return f(*args, **kwargs)
         return wrapped
@@ -361,20 +365,23 @@ def login_route():
 
 
 def logout_route():
-    # Flush the queued status-change digest to Slack (best-effort) BEFORE
-    # the session dies — a Slack failure must not prevent logout.
-    try:
-        from statuspage.slack import flush
-        from flask import request as _req
-        sent, remaining, detail = flush(base_url=_req.host_url)
-        if sent or remaining:
-            logging.getLogger("statuspage.app").info(
-                "Slack: flushed %d on logout (ip=%s, %d still queued: %s)",
-                sent, client_ip(), remaining, detail)
-    except Exception as exc:
-        logging.getLogger("statuspage.app").warning(
-            "Slack warning: logout flush failed (ip=%s, %s)",
-            client_ip(), exc)
+    # Flush the queued status-change digest to Slack (best-effort) BEFORE the
+    # session dies — a Slack failure must not prevent logout. Only for an
+    # authenticated admin: /logout is reachable unauthenticated, and flushing
+    # for anonymous callers let anyone force outbound deliveries.
+    if session.get("admin"):
+        try:
+            from statuspage.slack import flush
+            from flask import request as _req
+            sent, remaining, detail = flush(base_url=_req.host_url)
+            if sent or remaining:
+                logging.getLogger("statuspage.app").info(
+                    "Slack: flushed %d on logout (ip=%s, %d still queued: %s)",
+                    sent, client_ip(), remaining, detail)
+        except Exception as exc:
+            logging.getLogger("statuspage.app").warning(
+                "Slack warning: logout flush failed (ip=%s, %s)",
+                client_ip(), exc)
     session.clear()
     return jsonify(ok=True, slack_flushed=True)
 

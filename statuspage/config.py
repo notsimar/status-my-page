@@ -17,12 +17,18 @@ Migration consolidation:
 
 from __future__ import annotations
 
+import contextlib
 import os
 import shutil
 import threading
 from pathlib import Path
 
 import yaml
+
+try:
+    import fcntl
+except ImportError:  # pragma: no cover - non-POSIX hosts degrade to in-process locking
+    fcntl = None
 
 from constants import (
     NUM_CONFIG_BACKUPS,
@@ -115,6 +121,81 @@ _SECRET_KEY_ENV = "STATUS_SECRET_KEY"
 _LOGO_PATH: str | None = None
 
 _CONFIG_LOCK = threading.Lock()
+
+# ── Cross-process config write lock ─────────────────────────────────────
+#
+# _CONFIG_LOCK only serialises *threads in one process*. The shipped command is
+# ``gunicorn --workers 2 --threads 4``, so two workers can each read
+# config.yaml, mutate their own snapshot and write it back — the last writer
+# wins and the other worker's change is silently lost. That was measured, not
+# theorised: 10 concurrent healthcheck creates per round lost 1–3 entries per
+# round while every request returned 200.
+#
+# This exclusive flock closes the window for a whole read-modify-save sequence:
+# callers that take it around both the read and the save are serialised across
+# processes, so nobody can save a snapshot another worker has already replaced.
+# Mirrors the advisory lock the healthcheck worker already uses.
+
+_config_lock_state = threading.local()
+
+
+def _config_file_lock_path() -> Path | None:
+    if BASE_DIR is None:
+        return None
+    return BASE_DIR / INSTANCE_DIR_NAME / ".config.lock"
+
+
+@contextlib.contextmanager
+def config_write_lock():
+    """Cross-process advisory lock for config read-modify-save sequences.
+
+    Re-entrant per thread: a nested caller reuses the already-held descriptor,
+    because a second ``flock`` on a fresh descriptor conflicts even inside one
+    process. Acquire order is always ``_CONFIG_LOCK`` (or
+    ``HEALTHCHECKS_CFG_LOCK``) first, then this lock — never the reverse.
+
+    Degrades to a no-op when ``fcntl`` or the paths are unavailable rather than
+    failing the write: an unlocked save is the behaviour this replaced, and a
+    status page that cannot persist a toggle is worse than one that can race.
+    """
+    depth = getattr(_config_lock_state, "depth", 0)
+    if depth:
+        _config_lock_state.depth = depth + 1
+        try:
+            yield
+        finally:
+            _config_lock_state.depth -= 1
+        return
+
+    fd = None
+    path = _config_file_lock_path()
+    if fcntl is not None and path is not None:
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            fd = os.open(str(path), os.O_CREAT | os.O_RDWR, 0o600)
+            fcntl.flock(fd, fcntl.LOCK_EX)
+        except OSError:
+            if fd is not None:
+                try:
+                    os.close(fd)
+                except OSError:
+                    pass
+            fd = None
+    _config_lock_state.fd = fd
+    _config_lock_state.depth = 1
+    try:
+        yield
+    finally:
+        _config_lock_state.depth = 0
+        if fd is not None:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_UN)
+            except OSError:
+                pass
+            try:
+                os.close(fd)
+            except OSError:
+                pass
 
 
 def init_config_paths(base_dir: Path) -> None:
@@ -375,7 +456,7 @@ def _save_healthchecks(healthchecks: dict) -> None:
     so admin/server migration lives in one place and is consistent across all
     save operations.
     """
-    with _CONFIG_LOCK:
+    with _CONFIG_LOCK, config_write_lock():
         # 1. Read current config FIRST (consistent snapshot before any file ops)
         cfg_data = load_config()
         if not isinstance(cfg_data, dict):
@@ -431,7 +512,7 @@ def _save_section(section: str, section_data: dict) -> None:
     Uses the central ``_migrate_config_section`` + ``_write_config_atomic`` helpers
     so admin/server are always moved into ``_base`` on the first write.
     """
-    with _CONFIG_LOCK:
+    with _CONFIG_LOCK, config_write_lock():
         cfg_data = load_config()
         if not isinstance(cfg_data, dict):
             cfg_data = {"items": list(_ITEM_NAMES), "_base": {}}

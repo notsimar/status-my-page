@@ -284,8 +284,9 @@ def validate_name(raw: str, field: str = "name",
     pat = _NAME_PATTERNS[charset]
     if not pat.match(raw):
         raise InputRejected(
-            "contains invalid characters (allowed: letters, digits, space, hyphen, underscore)"
-            + ("., /, @, (), '" if charset == NameChars.RELAXED else ""),
+            "contains invalid characters (allowed: letters, digits, space, hyphen, underscore"
+            + (", ., /, @, (), '" if charset == NameChars.RELAXED else "")
+            + ")",
             field,
         )
 

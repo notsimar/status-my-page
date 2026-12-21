@@ -33,6 +33,7 @@ from statuspage.config import (
     HEALTHCHECKS_CFG_LOCK,
     _load_healthchecks, _save_healthchecks,
     _load_settings, _save_settings, history_enabled, healthchecks_enabled,
+    config_write_lock,
 )
 from statuspage import slack as slack_mod
 from statuspage.config import _save_slack
@@ -42,6 +43,17 @@ from input_filter import InputRejected, validate_json_data, validate_name, valid
 
 
 # ── Public routes ───────────────────────────────────────────────────
+
+# Route converters (``<int:item_id>``) accept arbitrary-precision integers, but
+# SQLite binds 64-bit ints only: anything larger raises OverflowError inside the
+# query and Flask turns it into an HTML 500, which no API client can parse.
+# Reject out-of-range ids before they reach the database.
+_SQLITE_INT_MAX = 2 ** 63 - 1
+
+
+def _valid_item_id(item_id: int) -> bool:
+    return 0 <= item_id <= _SQLITE_INT_MAX
+
 
 def status_page():
     items = get_all_status_items()
@@ -60,6 +72,8 @@ def api_history(item_id: int):
     Respect the admin-configurable history_enabled setting; when disabled
     the endpoint 404s so the timeline is unreachable, not just hidden.
     """
+    if not _valid_item_id(item_id):
+        abort(404)
     if not history_enabled():
         abort(404)
     result = get_item_history(item_id)
@@ -76,9 +90,11 @@ def api_history_clear(item_id: int):
     the timeline while the public view is disabled); the button simply only
     renders when it's enabled. Returns how many rows were removed.
     """
+    if not _valid_item_id(item_id):
+        return jsonify(error="Not found"), 404
     removed = clear_item_history(item_id)
     if removed is None:
-        abort(404)
+        return jsonify(error="Not found"), 404
     return jsonify(ok=True, removed=removed)
 
 
@@ -135,6 +151,8 @@ api_csrf = csrf_token_route
 
 @require_admin()
 def api_toggle(item_id: int):
+    if not _valid_item_id(item_id):
+        return jsonify(error="Service not found"), 404
     result = toggle_item(item_id)
     if result is None:
         return jsonify(error="Service not found"), 404
@@ -145,6 +163,8 @@ def api_toggle(item_id: int):
 def api_rename(item_id: int):
     data = validate_json_data(request.get_json(silent=True))
     name = validate_name(data.get("name", ""), "name")
+    if not _valid_item_id(item_id):
+        return jsonify(error="Not found"), 404
     ok, msg = rename_item(item_id, name)
     if not ok:
         status_code = 404 if msg == "Not found" else 409
@@ -155,7 +175,13 @@ def api_rename(item_id: int):
 @require_admin()
 def api_notes(item_id: int):
     data = validate_json_data(request.get_json(silent=True))
+    # A missing key used to mean "clear the note": any client that forgot the
+    # field silently erased it. Emptying is still possible with {"notes": ""}.
+    if "notes" not in data:
+        return jsonify(error="notes is required"), 400
     notes = validate_notes(data.get("notes", ""), "notes")
+    if not _valid_item_id(item_id):
+        return jsonify(error="Service not found"), 404
     if not update_notes(item_id, notes):
         return jsonify(error="Service not found"), 404
     return jsonify(ok=True)
@@ -174,6 +200,8 @@ def api_add():
 
 @require_admin()
 def api_delete(item_id: int):
+    if not _valid_item_id(item_id):
+        return jsonify(error="Not found"), 404
     name = delete_item(item_id)
     if name is None:
         return jsonify(error="Not found"), 404
@@ -281,6 +309,10 @@ def _validate_numeric_fields(data: dict) -> tuple[dict[str, int], str | None]:
             continue
         if isinstance(val, bool):
             return fields, f"{field} must be an integer"
+        # int(2.9) silently truncates to 2; a typo must not quietly change the
+        # probe interval or timeout budget.
+        if isinstance(val, float) and not val.is_integer():
+            return fields, f"{field} must be an integer"
         try:
             val = int(val)
         except (TypeError, ValueError):
@@ -298,6 +330,11 @@ def api_healthchecks_create():
 
     # Validate required fields
     name = validate_name(data.get("name", ""), "name")
+    # Healthchecks are addressed by name in the URL; the ``<string:name>``
+    # converter cannot match a slash (even percent-encoded), so a name
+    # containing one could be created and then never updated or deleted.
+    if "/" in name:
+        return jsonify(error="name must not contain '/' (healthchecks are addressed by name in the URL)"), 400
     raw_type = data.get("type") or ""
     if not isinstance(raw_type, str):
         raw_type = ""
@@ -375,8 +412,12 @@ def api_healthchecks_create():
         hc_config["host"] = host
 
         port = data.get("port")
-        if port is None or isinstance(port, bool):
+        if port is None:
             return jsonify(error="port is required for tcp type"), 400
+        if isinstance(port, bool):
+            return jsonify(error="port must be an integer"), 400
+        if isinstance(port, float) and not port.is_integer():
+            return jsonify(error="port must be an integer"), 400
         try:
             port = int(port)
         except (TypeError, ValueError):
@@ -385,10 +426,12 @@ def api_healthchecks_create():
             return jsonify(error="port must be between 1 and 65535"), 400
         hc_config["port"] = port
 
-    # Optional target service linking (defaults to check name if omitted)
+    # Optional target service linking (defaults to check name if omitted).
+    # Validated like any display name: it is written into config.yaml and
+    # rendered in the admin table, and it was previously an unbounded string.
     service = str(data.get("service", "")).strip()
     if service:
-        hc_config["service"] = service
+        hc_config["service"] = validate_name(service, "service")
 
     numeric, err = _validate_numeric_fields(data)
     if err:
@@ -397,7 +440,7 @@ def api_healthchecks_create():
 
     # Check for duplicate name (load-modify-save under lock so concurrent
     # admin requests can't lose updates)
-    with HEALTHCHECKS_CFG_LOCK:
+    with HEALTHCHECKS_CFG_LOCK, config_write_lock():
         existing = _load_healthchecks()
         if name in existing:
             return jsonify(error="healthcheck with this name already exists"), 409
@@ -419,7 +462,7 @@ def api_healthchecks_update(name: str):
     data = validate_json_data(request.get_json(silent=True))
 
     # Hold the lock across the entire load-validate-modify-save sequence
-    with HEALTHCHECKS_CFG_LOCK:
+    with HEALTHCHECKS_CFG_LOCK, config_write_lock():
         return _apply_healthchecks_update(name, data)
 
 
@@ -464,7 +507,7 @@ def _apply_healthchecks_update(name: str, data: dict):
         if service is not None:
             service = str(service).strip()
             if service:
-                hc_config["service"] = service
+                hc_config["service"] = validate_name(service, "service")
             elif "service" in hc_config:
                 del hc_config["service"]
 
@@ -514,7 +557,7 @@ def _apply_healthchecks_update(name: str, data: dict):
 
         port = data.get("port")
         if port is not None:
-            if isinstance(port, bool):
+            if isinstance(port, bool) or (isinstance(port, float) and not port.is_integer()):
                 return jsonify(error="port must be an integer"), 400
             try:
                 port = int(port)
@@ -559,7 +602,7 @@ def _apply_healthchecks_update(name: str, data: dict):
 def api_healthchecks_delete(name: str):
     """Delete a healthcheck configuration."""
     # Load-modify-save under lock so concurrent admin requests can't lose updates
-    with HEALTHCHECKS_CFG_LOCK:
+    with HEALTHCHECKS_CFG_LOCK, config_write_lock():
         existing = _load_healthchecks()
         if name not in existing:
             return jsonify(error="healthcheck not found"), 404
@@ -602,7 +645,7 @@ def api_slack_update():
     if "channel" in data:
         ch = str(data.get("channel") or "").strip()
         if ch and not INPUT_CHANNEL_RE.match(ch):
-            return jsonify(error="channel must match #name or @user"), 400
+            return jsonify(error="channel must match name, #name or @user"), 400
         conf["channel"] = ch[:80]
         changed = True
     if "clear_queue" in data and data.get("clear_queue") is True:
