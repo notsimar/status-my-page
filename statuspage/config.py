@@ -181,7 +181,6 @@ def config_write_lock():
                 except OSError:
                     pass
             fd = None
-    _config_lock_state.fd = fd
     _config_lock_state.depth = 1
     try:
         yield
