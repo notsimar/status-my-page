@@ -1,7 +1,7 @@
 # Status-My-Page — Architecture Review
 
 Review scope: full system (`app.py`, `statuspage/`, `healthcheck`, templates, deploy).
-**Source:** `~/Developer/status-my-page/` @ commit `357d741`.
+**Source:** `~/Developer/status-my-page/` @ commit `8f84374` (re-baselined 2026-12-20).
 
 > **Post-review status (2026-09-01):** the unfinished modular split that
 > `ROUTES_REFACTOR_APPROACH.md` tracked — `statuspage/routes_public.py`,
@@ -22,7 +22,8 @@ statuspage/
   config.py              YAML config + DB path init; atomic writes; backup rotation
   db.py                   SQLite (WAL) schema, queries, mutations, archive
   auth.py                 Auth decorators (`require_admin`), CSRF, rate limits
-  routes.py (984 lines)   All HTTP handlers (public + admin + healthcheck)
+  routes.py (828 lines)   HTTP handlers (public + admin + healthcheck)
+  routes_static.py (199)  Static HTML export (generate_static_html, api_export_static)
   services.py             Business logic layer (toggle, reorder, notes, delete)
   healthcheck.py          Module bridge (`configure_healthcheck`, thread start)
   _healthcheck_impl.py    Actual healthcheck worker + probes
@@ -36,8 +37,8 @@ constants.py              Magic numbers / defaults
 
 | ID | Severity | File | Description | Status |
 |---|---|---|---|---|
-A1 | High | `routes.py` | 984-line monolith; mixes public routes, admin routes, healthcheck admin, validation helpers (`_redact_healthcheck`), static HTML generator (`generate_static_html`). `ROUTES_REFACTOR_APPROACH.md` proposes split (`routes_public` / `routes_admin` / `routes_api`) — not executed. | Pending |
-A2 | High | `routes.py` + `app.js` | `generate_static_html()` (routes.py:160) duplicates CSS/style logic; template `index.html` mirrors same markup. Static export uses `_html.escape()` directly (good) but builds HTML via f-string instead of Jinja render — maintenance divergence risk. | Flag |
+A1 | High | `routes.py` | 828-line file (was 984) still mixing public routes, admin routes, healthcheck admin and validation helpers (`_redact_healthcheck`). The static-export cluster was extracted to `routes_static.py` (199 lines, commit `ccceda9`), so the residue is smaller but the public/admin/healthcheck split proposed in `ROUTES_REFACTOR_APPROACH.md` is still not executed. | Partly addressed |
+A2 | High | `routes_static.py` + `app.js` | `generate_static_html()` (now `routes_static.py`, moved by `ccceda9`) duplicates CSS/style logic; template `index.html` mirrors same markup. Static export uses `_html.escape()` directly (good) but builds HTML via f-string instead of Jinja render — maintenance divergence risk. | Flag |
 A3 | Medium | `app.py` | Dynamic `import app` avoided (good); `init_config_paths()` then `load_config()` called before route imports — order-sensitive but documented. | OK |
 A4 | Medium | `healthcheck.py` | Uses `import healthcheck as hc` + `sys.modules` aliasing (`_IMPL_PATH`) to allow monkeypatching (`_BASE_DIR`). Fragile but intentional (tests patch it). `routes.py` imports `healthcheck` directly — same module object, consistent. | OK |
 A5 | Low | `routes_admin` | Healthcheck admin routes (`api_healthchecks_create/update/delete`) embedded in `routes.py`; should split per `ROUTES_REFACTOR_APPROACH.md`. | Pending |
@@ -118,7 +119,7 @@ A5 | Low | `routes_admin` | Healthcheck admin routes (`api_healthchecks_create/u
 
 | Priority | Recommendation | Target File |
 |---|---|---|
-| **P0** | Split `routes.py` (984 lines) into `routes_public.py`, `routes_admin.py`, `routes_api.py` per `ROUTES_REFACTOR_APPROACH.md`. Reduces maintenance risk and test isolation. | `routes.py` |
+| **P0** | Split `routes.py` (828 lines) into `routes_public.py`, `routes_admin.py`, `routes_api.py` per `ROUTES_REFACTOR_APPROACH.md` (static export already extracted to `routes_static.py`). Reduces maintenance risk and test isolation. | `routes.py` |
 | **P1** | `generate_static_html()` duplicates template logic; consider rendering `index.html` via Jinja (`render_template_string`) or extracting shared markup component. | `routes.py`, `templates/` |
 | **P1** | Add rate-limit guard verification on mutation endpoints (`check_mutation_rate`) — already present via `@require_admin()`; confirm through test. | `tests/` |
 | **P2** | `archive_db_snapshot()` writes JSON unconditionally on startup; consider hashing current snapshot to skip redundant archive when DB unchanged. | `db.py` |

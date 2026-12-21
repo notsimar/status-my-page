@@ -363,6 +363,22 @@ Registers a background healthcheck for a service. `type` is one of `curl` (defau
 ```
 Other types: `soap` takes `url` (+ `soap_action`/`body`/`expected_string`/`healthy_codes`); `ping`/`tcp` take `host` (+ `port` for tcp).
 
+**`service` (optional):** the status item this check updates; when blank the
+check name is used. It is *not* a unique key — **several checks may target one
+service**, typically one per kind:
+
+```json
+{ "name": "api-http", "type": "curl", "url": "https://api.example.com/health", "service": "API Gateway" }
+{ "name": "api-tcp",  "type": "tcp",  "host": "api.example.com", "port": 443, "service": "API Gateway" }
+```
+
+The service status is the **aggregate** of its checks — worst wins (any `red` →
+red, else any `degraded` → degraded, else green). Each check keeps its own retry
+ladder and last known result, so a check on a long interval still constrains the
+service. History and notifications therefore record one transition per service,
+not one per check; deleting a check removes its opinion. Only the check **name**
+must be unique, so a duplicate `service` is valid and returns `200`.
+
 **Response Body:**
 ```json
 { "ok": true, "name": "Web Server", "config": { "...": "full stored config" } }

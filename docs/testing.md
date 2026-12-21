@@ -41,6 +41,7 @@ Prove that every guard condition in compound boolean expressions **independently
 | D12: LogoLocalPathGate | statuspage/config.py | containment / is_file / size>0 | Test_D12_LogoLocalPathGate (5 tests) | Full MC/DC |
 | D13: LogoDualModeGate | scripts/install_logo.sh | `LOGO_DARK or LOGO_LIGHT` | Test_D13_LogoDualModeGate (3 tests) | Full MC/DC |
 | D_hc12: HealthchecksEnabledSwitch | statuspage/_healthcheck_impl.py L742 (worker loop) | `isinstance(sec, dict) and not sec.get("healthchecks_enabled", True)` | Test_Dhc12_HealthchecksEnabledSwitch (3 tests) | Full MC/DC |
+| D_hc13: MultiCheckAggregate | statuspage/_healthcheck_impl.py L606 (`aggregate_service_status`) | `known` gate + max over `_STATUS_RANK` (red > degraded > green) | Test_Dhc13_MultiCheckAggregate (5 tests) | Full MC/DC |
 | D_mx1: ErrorClassChain | statuspage/_healthcheck_impl.py L578 | `ok` / `detail.error_class or (classify_http(code) if code is not None else "") or "probe_error"` | Test_Dmx1_ErrorClassChain (4 tests) | Full MC/DC |
 | D_mx2: PercentileBoundary | statuspage/metrics.py (`percentile`) | empty / `q <= 0` / `q >= 1` / rank clamp | Test_Dmx2_PercentileGate (5 tests) | Full MC/DC |
 | D_mx3: MetricsSelection | statuspage/metrics.py (`golden_signals`) | `started_at >= cutoff` AND optional `check_name = ?` | Test_Dmx3_SelectionGate (4 tests) | Full MC/DC |
@@ -290,6 +291,24 @@ Each subprocess call (`ping`, `curl`, `soap`) tested for:
 
 These tests use `monkeypatch` to mock `subprocess.run` and verify graceful degradation.
 
+### Multiple Checks Per Service (`test_healthcheck_multi.py`, 18 tests)
+
+One service may own several checks (e.g. ICMP + HTTP + TCP), so the service
+status is the aggregate of its checks rather than whichever check ran last.
+
+- `aggregate_service_status` pure logic: worst-of, order-independence, unknown
+  values ignored, empty → no opinion
+- Through the real cycle path (`_run_due_checks` with stubbed probes): red is
+  never masked by green **in either order**, degraded downgrades, a check that
+  has never reported contributes nothing, a previous cycle's red still dominates
+  when a different check runs, and a deleted check stops pinning the service
+- One status write per service per cycle (N checks must not mean N writes)
+- Single-check services behave exactly as before
+
+The tests stub `_probe_result` rather than spawning subprocesses, and record
+`_set_health_status` calls directly, so they assert the aggregation decision
+without a live network.
+
 ### MC/DC Tests (`test_healthcheck_mc_dc.py`)
 
 - **D_hc1** (L222): `code is not None and code in healthy_codes and body_ok` — 3 tests (baseline, C1=F, C2=F)
@@ -308,9 +327,10 @@ python -m pytest tests/ -v
 
 The structural suite is deliberately **brittle** because it should fail if a guard's logic changes — the condition truth table will no longer match expected outputs. This is intentional: any regression in security guards or restoration logic must surface as a test failure.
 
-**Test suite size: 713 tests** (measured 2026-12-20, Python 3.14.4). Per-module
-coverage below was measured the same day with `pytest-cov`; total statement
-coverage is **87%**:
+**Test suite size: 746 tests** (measured 2026-12-20, Python 3.14.4). Per-module
+coverage below was measured the same day with `pytest-cov` over source only
+(`--cov=app --cov=constants --cov=input_filter --cov=healthcheck --cov=statuspage`);
+total statement coverage is **89%**:
 
 | Module | Coverage (2026-12-20) |
 |--------|----------|
@@ -321,13 +341,16 @@ coverage is **87%**:
 | `statuspage/logging_setup.py` | 98% |
 | `statuspage/slack.py` | 94% |
 | `statuspage/auth.py` | 91% |
-| `statuspage/routes.py` | 89% |
+| `statuspage/routes.py` | 90% |
+| `statuspage/routes_static.py` | 88% |
 | `statuspage/db.py` | 88% |
+| `statuspage/_healthcheck_impl.py` | 87% |
 | `statuspage/config.py` | 85% |
-| `statuspage/notify.py` | 83% |
-| `statuspage/_healthcheck_impl.py` | 80% |
-| `app.py` | 68% |
+| `statuspage/notify.py` | 85% |
 | `statuspage/healthcheck.py` | 67% |
+
+`app.py` is not listed: it is a composition root exercised indirectly, and its
+factory path is covered by the functional suite rather than unit tests.
 
 `statuspage/notify.py`'s uncovered lines are almost all transport error
 branches (SMTP auth rejection, `URLError` variants) that require a

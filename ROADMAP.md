@@ -1,9 +1,9 @@
 # status-my-page — Feature Roadmap
 
-**Date:** 2026-12-20 · **Commit:** `e514cf0` (main, clean tree)
-**Codebase:** ~17,150 LOC tracked (excluding `vendor/`), 30 HTTP routes, 22 test
-modules (23 files incl. `conftest.py`), **713 tests** passing in ~83 s, 35
-MC/DC-proven decisions, 87% statement coverage.
+**Date:** 2026-12-20 · **Commit:** `8f84374` (main, clean tree)
+**Codebase:** ~18,800 LOC tracked (excluding `vendor/`), 30 HTTP routes, 23 test
+modules (24 files incl. `conftest.py`), **746 tests** passing in ~82 s, 36
+MC/DC-proven decisions, 89% statement coverage.
 
 > Supersedes the 2026-10-05 roadmap. The Phase 0 items there are resolved or
 > reverted, the metrics/alerting backlog items shipped, and the files have grown
@@ -30,7 +30,8 @@ debt that will slow every future feature.
 |---|---|---|
 | Observability | Per-check golden signals — latency, traffic, classified errors, saturation — in `healthcheck_samples`; `/api/metrics` (JSON) + `/metrics` (Prometheus, bearer-token) | `statuspage/metrics.py`, 71 tests |
 | Alerting | Generic webhook (HMAC-signed) + email via user-configured SMTP relay, durable outbox with bounded retries | `statuspage/notify.py`, 61 tests + live SMTP/HTTP verification |
-| Test rigour | MC/DC extended to 35 decisions (D_nt1–6, D_mx1–5); the work found and fixed an unreachable error-classification branch | `docs/testing.md` |
+| Healthchecks | Several checks of mixed kinds per service (ICMP + HTTP + TCP …), aggregated worst-of so a passing check cannot mask a failing one; per-check state persists across differing intervals | `statuspage/_healthcheck_impl.py`, 18 tests + D_hc13, live red/recover verification |
+| Test rigour | MC/DC extended to 36 decisions (D_nt1–6, D_mx1–5, D_hc13); the work found and fixed an unreachable error-classification branch | `docs/testing.md` |
 | Delivery assurance | Executable functional system-test spec: 32 requirements, 33 cases, traceability matrix, recorded 33/33 pass | `docs/functional-system-test-plan.md` |
 
 ### Competitive position
@@ -71,14 +72,14 @@ Not features, but every later item lands in these files.
 
 | # | Item | Why it blocks | Effort |
 |---|---|---|---|
-| E1 | **Split `routes.py` (1006 lines)** into public / admin / healthcheck / static modules | Every new endpoint lands in a file already over budget; two consecutive features grew it 852 → 1006. A completed 4-way plan exists in `backup/phase0-a28e961` (dropped commit) — reuse it | M |
-| E2 | **Split `_healthcheck_impl.py` (865 lines)** | Phase 2 charts and Phase 4's state model both extend probe/worker code | M |
+| E1 | **Split `routes.py` (828 lines)** into public / admin / healthcheck modules | Every new endpoint lands in a file already over budget; two consecutive features grew it 852 → 1006. The static-export cluster is out (`routes_static.py`, 199 lines); the 4-way plan in `backup/phase0-a28e961` covers the rest | M |
+| E2 | **Split `_healthcheck_impl.py` (931 lines)** | Phase 2 charts and Phase 4's state model both extend probe/worker code; multi-check aggregation (D_hc13) added another 100 | M |
 | E3 | **Unify static export with the template** | `generate_static_html()` still builds the page shell by f-string while `index.html` mirrors it; row markup and CSS are already unified, the shell can still diverge | S |
 | E4 | **Hash-gate the startup archive** | `archive_db_snapshot()` writes JSON on every restart; skip byte-identical snapshots | S |
 | E5 | **Release tagging + `CHANGELOG.md`** | `scripts/build_release.sh` builds a tarball but there is no `VERSION` source or changelog | S |
 | E6 | **Trim `vendor/`** | 13 MB of wheels for 9 deps, including macOS wheels for untargeted platforms | S |
 | E7 | **Backup/restore smoke test** | `scripts/backup.sh` + `backup_db.py` have no end-to-end test — cheap insurance on the one thing protecting all state | S |
-| E8 | **Restore CI** | A GitHub Actions workflow was written then reverted; the 713-test suite currently runs only when someone remembers | S |
+| E8 | **Restore CI** | A GitHub Actions workflow was written then reverted; the 746-test suite currently runs only when someone remembers | S |
 | E9 | **Doc re-audit** | `docs/{architecture,configuration,deployment-guide,scripts-and-maintenance}.md` last rebased 2026-08-27; `walkthrough-2026-08-21.md` still describes removed RSS behaviour and needs a "superseded" banner | M |
 
 **Rule that must not be broken again:** a module lands only in the commit that
@@ -160,7 +161,7 @@ F12 needs F11.
 
 ## Sequencing rationale
 
-1. **E before 1.** `routes.py` is 1006 lines and every Phase 1 endpoint lands in
+1. **E before 1.** `routes.py` is 828 lines and every Phase 1 endpoint lands in
    it. A week here saves rework on every later item.
 2. **1 before 2.** Incidents and maintenance define *what counts as downtime* and
    which windows to exclude. Computing SLA before those rules exist yields
@@ -187,10 +188,10 @@ F12 needs F11.
 | Metric | Baseline (2026-12-20) | Target |
 |---|---|---|
 | Requirements with a functional system test | 32 / 32 | maintained |
-| Tests in CI | 713 local, **0 in CI** | 713 on every push (E8) |
-| Largest source file | 1006 (`routes.py`) | < 500 (E1) |
-| MC/DC-proven decisions | 35 | grows with every guard |
-| Statement coverage | 87% | ≥ 90% |
+| Tests in CI | 746 local, **0 in CI** | 746 on every push (E8) |
+| Largest source file | 931 (`_healthcheck_impl.py`) | < 500 (E1, E2) |
+| MC/DC-proven decisions | 36 | grows with every guard |
+| Statement coverage | 89% | ≥ 90% |
 | Statuspage-core gaps (incidents, maintenance, subscribers, components, custom domain) | 5 of 5 missing | 0 of 5 |
 
 > **Highest-leverage small item:** CI (E8). The suite is thorough but nothing

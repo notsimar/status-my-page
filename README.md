@@ -9,7 +9,7 @@
 - **Status History**: Every toggle and notes update is timestamped — enable the 🕙 history panel (admin → Page Settings) to see the full change timeline per service
 - **Dark/Light Theme UI**: User-selectable theme (per-browser, no first-paint flash), responsive layout (≤640px & ≤425px breakpoints), mobile-first CSS with proper touch targets
 - **Admin Controls**: Session-based auth, drag-and-drop reorder, inline rename, add/delete items, auto-saving notes, static page export
-- **Healthchecks**: Background probing via HTTP/HTTPS (`curl`), TCP, ICMP (`ping`), and SOAP with custom failure/degraded keywords and service linking
+- **Healthchecks**: Background probing via HTTP/HTTPS (`curl`), TCP, ICMP (`ping`), and SOAP with custom failure/degraded keywords and service linking. Several checks of different kinds can target one service (e.g. ICMP + HTTP + TCP) — the service reports the **worst** of them, so a passing check never masks a failing one
 - **Static Page Export**: One-click standalone HTML export with inlined CSS for CDN/mass-delivery hosting
 - **Config-Driven**: `config.yaml` provides read-only provisioning input for services, credentials, and initial healthcheck definitions
 - **Database Persistence**: SQLite (`instance/status.db`) is the single source of truth for all service items, statuses, notes, positions, and mutation history
@@ -348,7 +348,7 @@ _base:
 
 ### Healthchecks (optional)
 
-Automated per-service health checks update status indicators (🟢/🟡/🔴) in the background. Add a `healthchecks` section to `config.yaml`:
+Automated health checks update status indicators (🟢/🟡/🔴) in the background. Each check is keyed by its own name and points at a service via `service`, so **one service can have several checks** — the service takes the worst of them. Add a `healthchecks` section to `config.yaml`:
 
 ```yaml
 healthchecks:
