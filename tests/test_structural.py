@@ -17,7 +17,7 @@ def _ensure_seed_items(A):
     """Re-assert the SvcA/SvcB precondition before each test in this file.
 
     The session-scoped ``A`` fixture seeds them exactly once, but other MC/DC
-    files delete items (D7 delete-cleanup), so running THIS file alone — or
+    files delete items (the delete regression tests), so running THIS file alone — or
     after those — left the rows missing and these tests failed pointing at the
     fixture rather than at the behaviour under test. Creating the row the test
     asserts on keeps the file order-independent without weakening any
@@ -40,8 +40,8 @@ def _ensure_seed_items(A):
     yield
 
 
-class Test_D4_ReorderOverride:
-    """Verify reorder API updates positions in DB."""
+class TestReorderPersistenceRegression:
+    """Reorder API persists positions to the DB (behaviour pin; formerly D4)."""
 
     @staticmethod
     def _position(db, item_name):
@@ -75,8 +75,8 @@ class Test_D4_ReorderOverride:
         assert pos_b < pos_a
 
 
-class Test_D5_SetNotesGuard:
-    """Verify set_notes updates DB notes directly."""
+class TestSetNotesPersistenceRegression:
+    """Set-notes API persists notes to the DB (behaviour pin; formerly D5)."""
 
     def test_set_notes_updates_db(self, admin, token, A):
         db_file = sqlite3.connect(str(_cfg.get_db_path()))
@@ -102,7 +102,7 @@ class Test_D5_SetNotesGuard:
         assert note_db == "Service is under maintenance"
 
 
-class Test_D11_SlackWiring:
+class TestSlackWiringRegression:
     """Structural: Slack enqueue/flush wired into mutation + logout paths."""
 
     def test_toggle_queues_slack_notification(self, admin, token, A, monkeypatch):

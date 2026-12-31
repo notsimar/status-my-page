@@ -698,6 +698,74 @@ class Test_Dhc13_MultiCheckAggregate:
         assert self._agg(["red", "", None]) == "red"
 
 
+# ─── D_hc14: type-change port requirement ────────────────────────
+# Expression (routes.py L591, _apply_healthchecks_update):
+#   if new_type == "tcp" and hc_config.get("port") is None:
+#       return 400 "changing type to 'tcp' requires 'port'"
+#   A type change wipes the old target, so the payload must carry a complete
+#   new one; without this gate a tcp check was stored with no port and
+#   _parse_healthchecks silently skipped it.
+#   MC/DC conditions:
+#     C1 = new_type == "tcp"               (F => gate cannot fire)
+#     C2 = hc_config.get("port") is None   (F => the target carries its port)
+#   Outcome when both hold -> 400; otherwise the update is accepted/stored.
+class Test_Dhc14_TypeChangePortGate:
+    """Prove the tcp type-change gate needs both tcp type and a missing port."""
+
+    @staticmethod
+    def _mutate(client, method, url, payload=None):
+        import statuspage.auth as _auth
+        _auth._mutation_rates.clear()
+        tok = client.get("/api/csrf-token").get_json()["token"]
+        headers = {"X-CSRF-Token": tok}
+        if payload is None:
+            return client.open(url, method=method, headers=headers)
+        return client.open(url, method=method, json=payload, headers=headers)
+
+    @pytest.fixture()
+    def _clean_hc(self, A):
+        before = _cfg._load_healthchecks()
+        _cfg._save_healthchecks({})
+        yield
+        _cfg._save_healthchecks(before)
+
+    def test_C1T_C2T_tcp_without_port__400(self, admin, _clean_hc):
+        """C1=T, C2=T -> 400 and the stored entry is left untouched."""
+        name = "McTcpNoPort"
+        r = self._mutate(admin, "POST", "/api/healthchecks",
+                         {"name": name, "type": "curl", "url": "http://a/"})
+        assert r.status_code == 200, r.data
+        r = self._mutate(admin, "PUT", f"/api/healthchecks/{name}",
+                         {"type": "tcp", "host": "example.com"})
+        assert r.status_code == 400
+        assert "port" in r.get_json()["error"]
+        stored = _cfg._load_healthchecks()[name]
+        assert stored["type"] == "curl" and stored["url"] == "http://a/"
+
+    def test_C1_false_other_type_without_port__accepted(self, admin, _clean_hc):
+        """C1=F (new type is curl, no port involved) -> gate does not fire."""
+        name = "McCurlNoPort"
+        r = self._mutate(admin, "POST", "/api/healthchecks",
+                         {"name": name, "type": "ping", "host": "example.com"})
+        assert r.status_code == 200, r.data
+        r = self._mutate(admin, "PUT", f"/api/healthchecks/{name}",
+                         {"type": "curl", "url": "http://b/"})
+        assert r.status_code == 200
+        assert _cfg._load_healthchecks()[name]["url"] == "http://b/"
+
+    def test_C2_false_tcp_with_port__accepted(self, admin, _clean_hc):
+        """C1=T, C2=F (port supplied) -> accepted and stored."""
+        name = "McTcpPort"
+        r = self._mutate(admin, "POST", "/api/healthchecks",
+                         {"name": name, "type": "curl", "url": "http://a/"})
+        assert r.status_code == 200, r.data
+        r = self._mutate(admin, "PUT", f"/api/healthchecks/{name}",
+                         {"type": "tcp", "host": "example.com", "port": 443})
+        assert r.status_code == 200
+        stored = _cfg._load_healthchecks()[name]
+        assert stored["type"] == "tcp" and stored["port"] == 443
+
+
 # ─── CLI entry point ──────────────────────────────────────
 
 if __name__ == "__main__":

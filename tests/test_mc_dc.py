@@ -3,14 +3,18 @@
 This suite proves that every guard condition independently determines the
 outcome of compound boolean expressions in critical code paths:
 
-  1. DB initialization and item preservation across restarts
-  2. Mutation API security gate — auth → CSRF → rate-limit trio on every
-     protected endpoint (app.py)
-  3. CSRF token validation and session wipe guards
-  4. Delete endpoint item pruning
+  1. Config seed-item filter — non-strings and blank entries are dropped (D_seed1)
+  2. Session idle-expiry gate — admin AND a stored timer are required (D_idle1)
+  3. Mutation API security gate — auth → CSRF → rate-limit trio on every
+     protected endpoint (D3)
+  4. CSRF token validation, method gating and session wipe guards (D6, D9)
+  5. Delete pruning — checks pruned by effective target, not name (D7)
+  6. Slack enqueue/flush and logo path gates (D8, D10–D13)
 
 Each class tests one compound decision by varying exactly one condition per
-test while holding all others constant.
+test while holding all others constant. Plain restart-persistence and
+delete regressions (formerly labelled D1/D2/D4/D5) live alongside in
+``TestRestartPersistenceRegression`` / ``TestDeleteRegression``.
 
 Prerequisites (automated by session-scoped fixture A):
   - A fresh temp SQLite DB (separate from the live instance)
@@ -24,9 +28,11 @@ Usage:
 import datetime as dt
 import sqlite3
 import subprocess
+import time
 import yaml
 import json
 import pytest
+from flask import session
 from pathlib import Path
 import statuspage.config as _cfg
 import constants as _consts
@@ -34,11 +40,115 @@ import statuspage.auth as _auth
 import statuspage.db as _dbmod
 import app as app_obj
 
-# D1 (L620): if item_name not in seed_set or new_state in ('green', ''): continue
-#   MC/DC conditions — expressed from the *code* side so labels map 1:1 to source:
-#     C1 = item_name not in seed_set    (F => item IS seeded, T => skipped)
-#     C2 = new_state in ('green', '')   (T => skip, F => proceed with restore)
-class Test_D1_RestoreStatus:
+
+def _mutate(client, method: str, url: str, payload: dict | None = None):
+    """Mutating request with a fresh CSRF token and a clean rate window.
+
+    The CSRF token rotates after every accepted mutation, so it is re-fetched
+    per call; ``_mutation_rates`` is cleared so a long class never trips the
+    60/min cap.
+    """
+    _auth._mutation_rates.clear()
+    tok = client.get("/api/csrf-token").get_json()["token"]
+    headers = {"X-CSRF-Token": tok}
+    if payload is None:
+        return client.open(url, method=method, headers=headers)
+    return client.open(url, method=method, json=payload, headers=headers)
+
+
+@pytest.fixture()
+def _clean_hc(A):
+    """Empty the healthchecks section for the test and restore it afterwards."""
+    before = _cfg._load_healthchecks()
+    _cfg._save_healthchecks({})
+    yield
+    _cfg._save_healthchecks(before)
+
+
+# D_seed1 (db.py L153): [n.strip() for n in items if isinstance(n, str) and n.strip()]
+#   MC/DC conditions:
+#     C1 = isinstance(n, str)   (F => entry silently dropped)
+#     C2 = n.strip()            (F => blank/whitespace entry dropped)
+#   Outcome: the entry is kept (stripped, deduped) only when C1=T and C2=T.
+class Test_D_seed1_SeedItemFilter:
+    """Prove the config seed-item filter drops non-strings and blank entries."""
+
+    @staticmethod
+    def _seed(monkeypatch, items):
+        monkeypatch.setattr(_dbmod, "load_config", lambda: {"items": items})
+        return _dbmod.compute_seed_items()
+
+    def test_baseline_str_nonblank__kept(self, monkeypatch):
+        """C1=T, C2=T -> kept, stripped of surrounding whitespace, deduped."""
+        assert self._seed(monkeypatch, [" SvcA ", "SvcB", "SvcA"]) == ["SvcA", "SvcB"]
+
+    def test_C1_false_non_str__dropped(self, monkeypatch):
+        """C1=F (int / None / list) -> dropped; the other entries survive."""
+        assert self._seed(monkeypatch, ["SvcA", 42, None, ["SvcB"]]) == ["SvcA"]
+
+    def test_C2_false_blank__dropped(self, monkeypatch):
+        """C2=F (empty or whitespace-only string) -> dropped."""
+        assert self._seed(monkeypatch, ["SvcA", "", "   "]) == ["SvcA"]
+
+    def test_all_filtered__falls_back_to_defaults(self, monkeypatch):
+        """When every entry is dropped the default seed list is used."""
+        assert self._seed(monkeypatch, ["   ", None]) == _consts.DEFAULT_SEED_ITEMS
+
+
+# D_idle1 (auth.py L317): if session.get("admin") and last is not None:
+#   MC/DC conditions:
+#     C1 = session.get("admin")   (F => expiry never applied)
+#     C2 = last is not None       (F => no idle clock to measure, session kept)
+#   Outcome when both hold: an expired timer clears the session, a fresh one
+#   slides the timer forward.
+class Test_D_idle1_SessionIdleGate:
+    """Prove the sliding idle-expiry gate requires admin AND a stored timer."""
+
+    @staticmethod
+    def _now():
+        return dt.datetime.now(dt.timezone.utc).timestamp()
+
+    def test_C1T_C2T_expired__session_cleared(self):
+        """Admin + timer older than the timeout -> session is wiped."""
+        with app_obj.app.test_request_context():
+            session["admin"] = True
+            session[_auth.ADMIN_ACTIVE_SINCE_KEY] = self._now() - 301
+            _auth.enforce_session_idle_expiry()
+            assert "admin" not in session
+            assert _auth.ADMIN_ACTIVE_SINCE_KEY not in session
+
+    def test_C1_false_not_admin__untouched(self):
+        """No admin flag -> an old timer alone does not clear the session."""
+        with app_obj.app.test_request_context():
+            session[_auth.ADMIN_ACTIVE_SINCE_KEY] = self._now() - 301
+            _auth.enforce_session_idle_expiry()
+            assert _auth.ADMIN_ACTIVE_SINCE_KEY in session
+
+    def test_C2_false_admin_without_timer__kept(self):
+        """Admin flag but no timer -> nothing to compare, session kept."""
+        with app_obj.app.test_request_context():
+            session["admin"] = True
+            _auth.enforce_session_idle_expiry()
+            assert session.get("admin") is True
+
+    def test_C1T_C2T_fresh__timer_slides(self):
+        """Admin + fresh timer -> kept, and the clock moves forward."""
+        with app_obj.app.test_request_context():
+            session["admin"] = True
+            old = self._now() - 60
+            session[_auth.ADMIN_ACTIVE_SINCE_KEY] = old
+            _auth.enforce_session_idle_expiry()
+            assert session.get("admin") is True
+            assert session[_auth.ADMIN_ACTIVE_SINCE_KEY] > old
+
+
+class TestRestartPersistenceRegression:
+    """DB is the single source of truth across init_db() (formerly D1/D2).
+
+    The YAML runtime-restore guards these once proved were removed when the
+    database became the only state store; the behaviour is still pinned.
+    """
+
     def _query(self, A, sql, params=()):
         with sqlite3.connect(str(_cfg.get_db_path())) as c:
             c.row_factory = sqlite3.Row
@@ -77,13 +187,6 @@ class Test_D1_RestoreStatus:
             _dbmod.init_db()
         row = self._query(A, "SELECT id FROM status_items WHERE name='ExtraSvc'")
         assert row is not None
-
-
-class Test_D2_NotesRestore:
-    def _query(self, A, sql, params=()):
-        with sqlite3.connect(str(_cfg.get_db_path())) as c:
-            c.row_factory = sqlite3.Row
-            return c.execute(sql, params).fetchone()
 
     def _set_db_notes(self, A, name, notes):
         """Directly set DB notes for test setup."""
@@ -369,14 +472,55 @@ class Test_D6_CsrfInternalGuard:
             f"Session should be wiped after {_consts.MAX_CSRF_FAILURES} failures. Got: {body}"
 
 
-# D7 (L798): if "items" in rt and name in rt["items"]: prune from runtime list
-#   Guard inside api_delete() — controls whether the deleted item is removed from
-#   _runtime.items in config.yaml. Both conditions must be True for the prune to run.
-#   MC/DC conditions:
-#     C1 = "items" in rt          (T → key exists, F → no items list at all)
-#     C2 = name in rt["items"]    (T → item is tracked, F → not in list)
-class Test_D7_DeleteCleanupGate:
-    """Verify delete endpoint deletes item from DB."""
+# D7 (db.py L426): doomed = [check_name for check_name, cfg in hcs.items()
+#                             if (cfg.get("service") or check_name) == name]
+#   The `or` selects a check's *effective target* — its `service` link when set,
+#   otherwise its own name — and compares that to the deleted item's name.
+#   Proof rows (each holds the other factor at a value that could allow a prune):
+#     baseline  service unset, check_name == name            -> check PRUNED
+#     C1=T      service == name, check_name != name          -> check PRUNED (left wins)
+#     C1=T      service != name, check_name == name          -> check KEPT (left shadows name)
+class Test_D7_PruneTargetGate:
+    """Deleting an item prunes checks by effective target, not name coincidence."""
+
+    @staticmethod
+    def _new_item(admin, prefix):
+        name = f"{prefix} {int(time.time() * 1000)}"
+        r = _mutate(admin, "POST", "/api/add", {"name": name})
+        assert r.status_code == 200, r.data
+        return r.get_json()["item"]["id"], name
+
+    def test_baseline_service_unset_name_matches__pruned(self, admin, _clean_hc):
+        """C1=F: no service link, check name == item name -> pruned."""
+        item_id, name = self._new_item(admin, "PruneBase")
+        _cfg._save_healthchecks({name: {"type": "curl", "url": "http://example.invalid/a"}})
+        assert _mutate(admin, "POST", f"/api/delete/{item_id}").status_code == 200
+        assert name not in _cfg._load_healthchecks()
+
+    def test_C1_service_link_matches__pruned(self, admin, _clean_hc):
+        """C1=T: check linked via `service` to the item -> pruned despite its name."""
+        item_id, name = self._new_item(admin, "PruneSvc")
+        _cfg._save_healthchecks({"linked-check": {
+            "type": "curl", "url": "http://example.invalid/b", "service": name}})
+        assert _mutate(admin, "POST", f"/api/delete/{item_id}").status_code == 200
+        assert "linked-check" not in _cfg._load_healthchecks()
+
+    def test_C1_service_shadows_same_named_check__kept(self, admin, _clean_hc):
+        """C1=T, service != name: a same-named check targeting another service survives."""
+        item_id, name = self._new_item(admin, "PruneShadow")
+        _cfg._save_healthchecks({
+            name: {"type": "curl", "url": "http://example.invalid/c",
+                   "service": "SomeOtherService"},
+            "unrelated": {"type": "curl", "url": "http://example.invalid/d"},
+        })
+        assert _mutate(admin, "POST", f"/api/delete/{item_id}").status_code == 200
+        after = _cfg._load_healthchecks()
+        assert name in after, "a check linked to another service was pruned by name"
+        assert "unrelated" in after
+
+
+class TestDeleteRegression:
+    """Deleting an item removes it from status_items (behaviour pin)."""
 
     @staticmethod
     def _svcA_id(A):
