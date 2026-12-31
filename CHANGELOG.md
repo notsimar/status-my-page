@@ -4,6 +4,27 @@ All notable changes to status-my-page are recorded here. Releases are tagged
 (`vX.Y.Z`) on `main`; `scripts/build_release.sh` refuses to build an untagged
 HEAD.
 
+## [Unreleased]
+
+Phase 1 of the v3.1 roadmap — the page pushes itself.
+
+### Changed
+- **P1** Static page rendering moved to a pure snapshot → HTML renderer
+  (`statuspage/render.py`, Jinja templates `templates/static_page.html` +
+  `templates/static_fragment.html`), replacing the f-string shell. Configurable
+  `title:` in config.yaml (live page and export), correct logo MIME type
+  (JPEG/GIF/WebP/SVG inlined with the right `data:` type), HTML autoescaping
+  and no external requests. Same state renders identical bytes apart from the
+  timestamp.
+- **P2** Explicit viewer content allowlist (`VIEWER_ITEM_FIELDS` /
+  `viewer_item()`): notes on green services are internal and no longer reach
+  the exported HTML source; markers planted in internal fields do not appear.
+- Live page now loads its theme pre-paint from `static/js/theme-init.js` so it
+  runs under `script-src 'self'`, and the dead inline drag handler was removed.
+
+### Added
+- `tests/test_static_render.py`, `tests/test_viewer_content.py`.
+
 ## [1.2.0] - 2026-12-31
 
 Phase 0 of the v3.1 roadmap — safe to deploy and upgrade.

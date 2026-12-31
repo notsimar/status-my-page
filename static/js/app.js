@@ -629,8 +629,8 @@ document.querySelectorAll('.status-row').forEach(function(row) {
 
 // ── Theme toggle (user-selectable light / dark mode) ─────────────
 // Preference persists per-browser in localStorage under 'theme'.
-// The inline script in index.html applies it before first paint so
-// returning users never see the default theme flash.
+// static/js/theme-init.js applies it before first paint so returning users
+// never see the default theme flash (external script: CSP-safe).
 function currentTheme() {
     return document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark';
 }
@@ -659,7 +659,7 @@ const themeToggle = document.getElementById('themeToggle');
 themeToggle && themeToggle.addEventListener('click', () => {
     setTheme(currentTheme() === 'light' ? 'dark' : 'light');
 });
-// Sync button label with the theme already applied by the inline boot script
+// Sync button label with the theme already applied by theme-init.js
 syncThemeUI();
 
 // ── Settings: history button on/off (admin only) ──────────────────

@@ -1,10 +1,12 @@
-<!-- Shared static-export fragment. Used by generate_static_html() via string
-     interpolation; values inserted must be pre-escaped with html.escape(). -->
-<div class="status-row{show_class}" data-id="{id}">
+<!-- Shared static-export row fragment, included by templates/static_page.html.
+     Jinja autoescaping is on; do not pre-escape values. -->
+{% for item in items %}
+<div class="status-row{% if item.show_notes %} show-notes{% endif %}" data-id="{{ item.id }}">
     <div class="status-main">
-        <span class="status-dot {status}"></span>
-        <span class="status-name">{name}</span>
-        <span class="status-label {status}">{label}</span>
+        <span class="status-dot {{ item.status }}"></span>
+        <span class="status-name">{{ item.name }}</span>
+        <span class="status-label {{ item.status }}">{{ item.label }}</span>
     </div>
-    {notes_div}
+    {% if item.show_notes and item.notes %}<div class="static-notes">{{ item.notes }}</div>{% endif %}
 </div>
+{% endfor %}

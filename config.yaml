@@ -7,6 +7,7 @@ items:
 - Service6
 - Service7
 - Service8
+title: Application Status
 _base:
   admin:
     user: admin

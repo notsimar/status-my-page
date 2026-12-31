@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{{ title }}</title>
+    <script>
+        /* Apply the saved theme before first paint (same behaviour as the live page). */
+        (function () {
+            try {
+                if (localStorage.getItem('theme') === 'light') {
+                    document.documentElement.setAttribute('data-theme', 'light');
+                }
+            } catch (e) { /* localStorage unavailable — stay dark */ }
+        })();
+    </script>
+    <style>
+{{ css | safe }}
+        /* Standalone static additions */
+        .static-notes {
+            flex: 1;
+            padding: 0.8rem 1rem;
+            color: var(--text-muted);
+            font-size: 0.875rem;
+            line-height: 1.4;
+            display: flex;
+            align-items: center;
+        }
+        .status-row.show-notes .static-notes {
+            display: flex;
+        }
+        .status-row:not(.show-notes) .static-notes {
+            display: none;
+        }
+        .top-bar-placeholder {
+            width: 95px;
+            flex-shrink: 0;
+        }
+        .static-footer {
+            margin-top: 2rem;
+            text-align: center;
+            font-size: 0.75rem;
+            color: var(--text-muted);
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="top-bar">
+            <button id="themeToggle" class="theme-btn" type="button" aria-label="Switch to light mode">☀️ Light mode</button>
+            {% if logo_b64 %}
+            <div class="logo-wrap">
+                <img src="data:{{ logo_mime }};base64,{{ logo_b64 }}" alt="Logo" class="logo-img">
+            </div>
+            {% else %}
+            <div class="logo-wrap">
+            </div>
+            {% endif %}
+            <div class="top-bar-placeholder" aria-hidden="true"></div>
+        </div>
+        <header>
+            <h1>{{ title }}</h1>
+            <div class="overall-badge {{ overall.css_class }}">{{ overall.text }}</div>
+        </header>
+
+        <div class="status-list">
+{% include "static_fragment.html" %}
+        </div>
+
+        <div class="static-footer">
+            Generated: {{ generated_at }}
+        </div>
+    </div>
+    <script>
+        /* Theme toggle — mirrors the live page's behaviour. */
+        (function () {
+            var btn = document.getElementById('themeToggle');
+            if (!btn) return;
+            function current() {
+                return document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark';
+            }
+            function sync() {
+                var isLight = current() === 'light';
+                btn.textContent = isLight ? '🌙 Dark mode' : '☀️ Light mode';
+                btn.setAttribute('aria-label', isLight ? 'Switch to dark mode' : 'Switch to light mode');
+            }
+            btn.addEventListener('click', function () {
+                var next = current() === 'light' ? 'dark' : 'light';
+                if (next === 'light') document.documentElement.setAttribute('data-theme', 'light');
+                else document.documentElement.removeAttribute('data-theme');
+                try {
+                    if (next === 'light') localStorage.setItem('theme', 'light');
+                    else localStorage.removeItem('theme');
+                } catch (e) {}
+                sync();
+            });
+            sync();
+        })();
+    </script>
+</body>
+</html>

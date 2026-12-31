@@ -26,6 +26,9 @@ items:
   - Azure
   - ServiceNow
 
+# Optional page title (heading + <title> on the live and exported pages).
+title: Application Status
+
 # ── Admin credentials ─────────────────────────────────────────
 _base:
   admin:
@@ -58,6 +61,11 @@ settings:
 - **Purpose:** Read-only user input defining services to monitor and add to the configuration.
 - **Constraints:** Each name must be unique.
 - **Lifecycle:** On startup / `init_db()`, newly added items from `config.yaml` are seeded into SQLite without deleting or overriding existing items in the database. The database serves as the single source of truth for items and their state.
+
+#### `title` (optional, default: `"Application Status"`)
+- **Type:** String (max 200 chars; control characters stripped)
+- **Purpose:** Page title used for the live heading/`<title>` and the exported static page
+- **Note:** `_base.title` is accepted for the migrated layout. The static export is rendered from a viewer allowlist: a note on a green service is internal and is omitted from the HTML source, not just hidden by CSS.
 
 #### `admin.user` (required)
 - **Type:** String

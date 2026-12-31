@@ -358,6 +358,27 @@ def _resolve_logo_rel() -> str | None:
     return rel
 
 
+DEFAULT_PAGE_TITLE = "Application Status"
+
+
+def get_page_title() -> str:
+    """Configured page title (`title:` in config.yaml), default 'Application Status'.
+
+    Top-level ``title`` wins; ``_base.title`` is accepted for the migrated
+    layout. Non-strings are ignored, control characters stripped and the
+    result capped at 200 characters so it is safe in HTML/log contexts.
+    """
+    cfg = load_config() or {}
+    raw = cfg.get("title") if isinstance(cfg, dict) else None
+    if not isinstance(raw, str) or not raw.strip():
+        base = cfg.get("_base") if isinstance(cfg, dict) else None
+        raw = base.get("title") if isinstance(base, dict) else None
+    if not isinstance(raw, str):
+        return DEFAULT_PAGE_TITLE
+    cleaned = "".join(ch for ch in raw if ch >= " " and ch != "\x7f").strip()[:200]
+    return cleaned or DEFAULT_PAGE_TITLE
+
+
 def get_logo_url() -> str:
     """Return the public URL for the configured logo, or "" if not configured.
 

@@ -145,6 +145,8 @@ building with status labels. Uses the shared `_FakeSlack` webhook from
 - **test_proxy_trust.py (3 tests)**: proxy-aware rate-limit keying (D4) — trusted-proxy allowlist isolates lockouts per forwarded client, appended chains key on the real client, untrusted peers cannot spoof XFF
 - **test_docker_persistence.py (9 tests)**: Docker config persistence (D5) — `STATUS_CONFIG_PATH` resolution, entrypoint seeds config into the volume once at 0600 without overwriting, execs the command, Dockerfile wiring
 - **test_backup_restore.py (4 tests)**: backup/restore round trip (D7) — DB + paired config both 0600, restore reproduces identical state, prune removes both
+- **test_viewer_content.py (5 tests)**: viewer content allowlist (P2) — snapshot rows carry only allowlisted fields; a marker planted in green-service notes, extra row fields or config internals (admin, Slack, SMTP, healthcheck host) never reaches the output
+- **test_static_render.py (19 tests)**: deterministic static renderer (P1) — same snapshot renders identical bytes (only timestamp may differ), configurable/sanitised title, logo MIME by suffix, HTML escaping, no external requests, live page CSP-safe scripts
 - **test_ci_release.py (6 tests)**: CI and release identity (D8) — workflow runs validate on 3.10–3.14, build refuses untagged HEAD, tagged build names tarball from tag
 - **test_dev_setup.py (8 tests)**: dev-setup.sh prompts — defaults on blank input, password-mismatch re-prompt, password kept when declined, hash single-quoted, `.env.local` 0600, values survive `bash source`
 - **test_dogfood_fixes.py (13 tests)**: regressions found by dogfooding — healthchecks-disabled endpoints return JSON (not 500/409-HTML), notes 2000-char limit enforced + constants agree, missing-id JSON errors, lockout messages carry real remaining time and client IP
@@ -404,7 +406,7 @@ python -m pytest tests/ -v
 
 The structural suite is deliberately **brittle** because it should fail if a guard's logic changes — the condition truth table will no longer match expected outputs. This is intentional: any regression in security guards or restoration logic must surface as a test failure.
 
-**Test suite size: 844 tests** (measured 2026-12-31, Python 3.14.4). Per-module
+**Test suite size: 868 tests** (measured 2026-12-31, Python 3.14.4). Per-module
 coverage below was measured the same day with `pytest-cov` over source only
 (`--cov=app --cov=constants --cov=input_filter --cov=healthcheck --cov=statuspage`);
 total statement coverage is **89%**:
@@ -420,12 +422,13 @@ total statement coverage is **89%**:
 | `statuspage/slack.py` | 94% |
 | `statuspage/auth.py` | 92% |
 | `statuspage/routes.py` | 93% |
-| `statuspage/routes_static.py` | 88% |
+| `statuspage/routes_static.py` | 100% |
+| `statuspage/render.py` | 100% |
 | `statuspage/db.py` | 86% |
 | `statuspage/_healthcheck_impl.py` | 87% |
 | `statuspage/logging_setup.py` | 84% |
 | `statuspage/notify.py` | 85% |
-| `statuspage/config.py` | 84% |
+| `statuspage/config.py` | 85% |
 | `app.py` | 71% |
 | `statuspage/healthcheck.py` | 67% |
 
