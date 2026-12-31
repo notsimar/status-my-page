@@ -1,6 +1,6 @@
 # status-my-page — Roadmap
 
-**Date:** 2026-12-31 · **Baseline commit:** `9f49706` (main) · **Current:** `v1.5.0` (`71fa2eb`, Phase 3 released) · **Version:** 3.4
+**Date:** 2026-12-31 · **Baseline commit:** `9f49706` (main) · **Current:** docs `df8e85a` (release `v1.5.0` at `71fa2eb`) · **Version:** 3.5
 
 > Supersedes v2.1. That version planned a public, Statuspage-style product.
 > This one plans the product actually wanted: **a standalone admin dashboard
@@ -34,11 +34,15 @@ Three rules follow from that, and every item below is judged against them:
 
 ## 2. Where it stands
 
-**Both halves now ship; publishing is opt-in until configured.** Phase 1 added
-the background publisher, atomic directory and rsync-over-SSH targets, the
-publishing panel and the stale-page banner. A manual "Export Static Page"
-download remains available. Publishing stays dormant until
-`publishing.enabled: true` with a configured destination.
+**All four phases are shipped and released; the roadmap is complete.** The
+dashboard now self-publishes the static page (Phase 1, `v1.3.0`), explains
+incidents and planned maintenance with groups, templates and announcements
+(Phase 2, `v1.4.0`), and shows yearly-backed uptime history and per-service
+latency trends (Phase 3, `v1.5.0`). Phase 0 (`v1.2.0`) closed the deploy and
+upgrade defects. What remains is the housekeeping and real-environment
+verification listed in §4 — no roadmap feature is open. Publishing stays
+opt-in until `publishing.enabled: true` with a configured destination; new
+installs are private (`admin_only: true`, loopback bind).
 
 | Area | State |
 |---|---|
@@ -49,7 +53,8 @@ download remains available. Publishing stays dormant until
 | **Automatic publishing to a destination** | Shipped (Phase 1 P3/P4): change-driven with debounce/heartbeat, directory and rsync-over-SSH targets, single publisher process |
 | **Publish status, failure alerts, staleness warning** | Shipped (P5/P6): Publishing panel, one failure + one recovery alert, local "as of" time and stale banner |
 | Running the admin app without a public page | Shipped (P7): `settings.admin_only` (default true for new installs, loopback bind); existing installs opt in |
-| Incidents, maintenance windows | Missing |
+| Incidents, maintenance windows, templates, groups, announcements | Shipped (Phase 2 C1–C5, `v1.4.0`): status lifecycle with timestamped updates, clock-derived maintenance state with alert suppression, shared group sections, reusable templates, distribution-list announcements on the outbox |
+| Reliability history and latency trends | Shipped (Phase 3 R1–R3, `v1.5.0`): 365-day daily rollups surviving sample pruning, 30/90-day uptime bars (maintenance excluded, gaps unknown), inline-SVG sparklines (admin view, published per service opt-in) |
 
 Measured at the baseline (`9f49706`): `scripts/validate.sh` 22/22, 808 tests,
 89% coverage, 30 routes, no CI. **The gate passed with every Phase 0 defect
@@ -68,15 +73,14 @@ Measured after Phase 3 (`71fa2eb`, tag `v1.5.0`): 944 tests, 85% coverage,
 
 ## 3. At a glance
 
-| Phase | Outcome | Items |
-|---|---|---|
-| **0** | Safe to deploy and upgrade | D1–D8 |
-| **1** | **The page pushes itself** | P1–P7 |
-| **2** | The page explains what is happening | C0–C5 |
-| **3** | The page shows reliability over time | R1–R3 |
+| Phase | Outcome | Items | Released |
+|---|---|---|---|
+| **0** | Safe to deploy and upgrade | D1–D8 | `v1.2.0` (`3dae037`) |
+| **1** | **The page pushes itself** | P1–P7 | `v1.3.0` (`259af9e`) |
+| **2** | The page explains what is happening | C0–C5 | `v1.4.0` (`c29b767`) |
+| **3** | The page shows reliability over time | R1–R3 | `v1.5.0` (`71fa2eb`) |
 
-Order: **0 → 1 → 2 → 3**. Phase 1 is the product; if only two phases ever ship,
-they should be 0 and 1.
+Order was **0 → 1 → 2 → 3**; all four shipped on 2026-12-31.
 
 Sizes describe scope, not duration: **S** one module · **M** several modules plus
 tests · **L** schema, API, UI and tests.
@@ -100,7 +104,7 @@ baseline; "By reading" means visible in the source but not executed.
 | **D8** | ~~**Nothing runs the tests on push, and releases are mislabelled.**~~ **Fixed 2026-12-31** (`.github/workflows/ci.yml`, `CHANGELOG.md`, `v1.2.0` tag; pinned by `tests/test_ci_release.py`). Tags stopped at `v1.1.0`, 34 commits back; `build_release.sh` would name today's code `v1.1.0`. [E5, E8] | Checked: `git describe` | CI runs `validate.sh` plus the new upgrade, two-worker and proxy tests. Build refuses an untagged HEAD. Add `CHANGELOG.md`, tag the release | M |
 
 **Exit:** all eight closed, each reproduced defect pinned by a test in CI, release
-tagged.
+tagged. **Met** — `v1.2.0` (D6's systemd VM run remains unverified; see §4).
 
 ---
 
@@ -143,7 +147,9 @@ Replaces "export and copy" with a pipeline. Was F14, "exploratory".
 
 **Exit:** with the admin app unreachable by viewers and nobody logged in, a
 failing healthcheck appears on the internal web server unaided, and killing the
-app leaves a readable page that declares itself stale.
+app leaves a readable page that declares itself stale. **Met in `v1.3.0`** —
+directory target verified end-to-end; SSH target and the live sshd/stale-page
+combination still need a real-environment pass (§4).
 
 ---
 
@@ -164,6 +170,8 @@ on it, and when to look again.
 C5 replaces self-service subscribers [F7]: an internal audience already has
 distribution lists, so double opt-in and unsubscribe handling are unnecessary.
 
+**Status:** complete — all six items shipped in `v1.4.0` (`c29b767`).
+
 ## Phase 3 — The page shows reliability over time
 
 | # | Item | Scope | Acceptance | Size |
@@ -177,19 +185,46 @@ distribution lists, so double opt-in and unsubscribe handling are unnecessary.
 the default 60-second interval. The longer history does not exist, so R1 should
 start collecting early if 90-day figures matter.
 
+**Status:** complete — all three items shipped in `v1.5.0` (`71fa2eb`). Rollups
+accrue from the first post-upgrade sample; existing 24h samples are not
+auto-backfilled (see §4).
+
 ---
 
-## 4. Housekeeping
+## 4. Housekeeping & remaining work
 
-Fit in alongside; none of it blocks a phase.
+No roadmap feature is open. These are the leftovers and the verification passes
+that a green unit/live gate does not cover.
+
+**Housekeeping**
 
 - **Vendored wheels** [E6]: 73 files, 13 MB; 37 are macOS builds. README claims
   Python 3.9+ and macOS development, but there are no Linux 3.9 binary wheels.
   Decide the supported matrix, then trim to it.
 - **Startup archive** [E4]: skip writing a snapshot identical to the last one.
 - **Test speed and isolation:** use the declared `slow` marker; stop sharing one
-  database across the whole session.
-- **`config.yaml` permissions:** include it in the gate's 0600 check.
+  database across the whole session (suite ≈103 s).
+- **`config.yaml` permissions:** include it (it holds the SMTP password) and
+  `instance/publish_key` in the gate's 0600 check.
+- **Rollup backfill / retention knob:** optionally fold the existing 24h
+  `healthcheck_samples` into `daily_rollups` on upgrade with `rebuild_day`, and
+  expose `DAILY_ROLLUP_RETENTION_DAYS` / rebuild as a maintenance task.
+- **Admin UI polish (Phase 2/3):** template update/delete, maintenance
+  update/delete, incident delete and group rename/delete exist only via API;
+  reliability panel/sparklines have not been driven in a browser.
+
+**Real-environment verification still owed**
+
+- **D6:** root install/systemd path has static tests only; needs a systemd VM.
+- **P4:** SSH publishing tested with stub `ssh`/`rsync`, not a live sshd; the
+  server-side one-directory key restriction is documented but unproven. The
+  Docker image still needs `openssh-client` and `rsync` for SSH publishing.
+- **C5:** announcement webhook/email delivery tested through the outbox with a
+  stubbed sender, not a live webhook/SMTP relay.
+- **CI:** GitHub Actions results are not visible from the dev host; check the
+  latest run on GitHub.
+- **Existing installs:** stay publicly readable until `settings.admin_only` is
+  opted in (new installs are private on loopback).
 
 ## 5. Not planned
 
@@ -221,15 +256,15 @@ Fit in alongside; none of it blocks a phase.
 
 ## 7. Measures of success
 
-| Measure | Now | Target |
-|---|---|---|
-| Manual steps from status change to updated page | Log in, export, copy | 0 |
-| Time from status change to published page | Unbounded | Under 30 s |
-| Page readable while the admin app is down | Only if copied by hand | Always |
-| Publish failures noticed by an operator | None | 100% |
-| Settings lost on upgrade | All of `config.yaml` | None |
-| Duplicate alerts with 2 workers | Up to 2× | None |
-| Tests run on push | 0 | Full gate |
+| Measure | Baseline (v1.1.x) | Target | Now (v1.5.0) |
+|---|---|---|---|
+| Manual steps from status change to updated page | Log in, export, copy | 0 | 0 (publisher loop) |
+| Time from status change to published page | Unbounded | Under 30 s | Next publisher tick (interval 30 s, debounce 5 s) |
+| Page readable while the admin app is down | Only if copied by hand | Always | Always |
+| Publish failures noticed by an operator | None | 100% | One failure alert + recovery notice, panel state |
+| Settings lost on upgrade | All of `config.yaml` | None | None (D1) |
+| Duplicate alerts with 2 workers | Up to 2× | None | None (1 worker default + drainer flock) |
+| Tests run on push | 0 | Full gate | Full gate in CI (3.10–3.14) |
 
 ## 8. Decisions
 
@@ -240,10 +275,10 @@ Fit in alongside; none of it blocks a phase.
 | Does everyone see the same page? | Yes | One page, one content allowlist, one destination |
 | Does anyone need the live page at `/`? | No, as a consequence of the above | P7 is the default for new installs |
 
-**To confirm before P4:** that the web server accepts SSH from the dashboard's
-host. If it only offers a mounted share, the directory target does the job and the
-SSH part can be dropped.
+**Resolved:** the web server is assumed reachable over SSH; the directory target
+covers a mounted share and is what CI exercises. A live sshd publish and the
+one-directory key restriction remain in the verification list (§4).
 
 ---
 
-*Document version: 3.1 | Last updated: 2026-12-31 | Author: Simar Sahni*
+*Document version: 3.5 | Last updated: 2026-12-31 | Author: Simar Sahni*
