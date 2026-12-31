@@ -31,16 +31,16 @@ Prove that every guard condition in compound boolean expressions **independently
 | D11: LogoPathEmptyTraversalGate | statuspage/config.py | `not _LOGO_PATH` / whitespace / `..` parts | Test_D11_LogoPathEmptyTraversalGate (5 tests) | Full MC/DC |
 | D12: LogoLocalPathGate | statuspage/config.py | containment / is_file / size>0 | Test_D12_LogoLocalPathGate (5 tests) | Full MC/DC |
 | D13: LogoDualModeGate | scripts/install_logo.sh | `LOGO_DARK or LOGO_LIGHT` | Test_D13_LogoDualModeGate (3 tests) | Full MC/DC |
-| D_hc1: HealthResultGate | _healthcheck_impl.py L582 | `code is not None and code in healthy_codes` | Test_Dhc1_HealthResultGate (4 tests) | Full MC/DC |
-| D_hc2: UrlSanitisation | _healthcheck_impl.py L272 | `not url or not isinstance(url, str) or not url.strip()` | Test_Dhc2_UrlSanitisation (5 tests) | Full MC/DC |
-| D_hc3: TypeAutoDetection | _healthcheck_impl.py L204 | soap→tcp→ping→curl inference chain | Test_Dhc3_TypeAutoDetection (6 tests) | Full MC/DC |
-| D_hc5: TcpValidation | _healthcheck_impl.py L263 | host type + `_safe_host` + port range | Test_Dhc5_TcpValidation (8 tests) | Full MC/DC |
-| D_hc7: SoapResultGate | _healthcheck_impl.py L389 | `code in healthy_codes and expected in body` | Test_Dhc7_SoapResultGate (4 tests) | Full MC/DC |
-| D_hc12: HealthchecksEnabledSwitch | statuspage/_healthcheck_impl.py L827 (worker loop) | `isinstance(sec, dict) and not sec.get("healthchecks_enabled", True)` | Test_Dhc12_HealthchecksEnabledSwitch (3 tests) | Full MC/DC |
-| D_hc13: MultiCheckAggregate | statuspage/_healthcheck_impl.py L627 (`aggregate_service_status`) | `known` gate + max over `_STATUS_RANK` (red > degraded > green) | Test_Dhc13_MultiCheckAggregate (5 tests) | Full MC/DC |
+| D_hc1: HealthResultGate | statuspage/_healthcheck_impl.py L241 (`_probe_result`) | `code is not None and code in healthy_codes` | Test_Dhc1_HealthResultGate (4 tests) | Full MC/DC |
+| D_hc2: UrlSanitisation | statuspage/healthcheck_probes.py L220 | `not url or not isinstance(url, str) or not url.strip()` | Test_Dhc2_UrlSanitisation (5 tests) | Full MC/DC |
+| D_hc3: TypeAutoDetection | statuspage/healthcheck_probes.py L163 | soap→tcp→ping→curl inference chain | Test_Dhc3_TypeAutoDetection (6 tests) | Full MC/DC |
+| D_hc5: TcpValidation | statuspage/healthcheck_probes.py L203 | host type + `_safe_host` + port range | Test_Dhc5_TcpValidation (8 tests) | Full MC/DC |
+| D_hc7: SoapResultGate | statuspage/healthcheck_probes.py L337 (`_run_soap_check`) | `code in healthy_codes and expected in body` | Test_Dhc7_SoapResultGate (4 tests) | Full MC/DC |
+| D_hc12: HealthchecksEnabledSwitch | statuspage/_healthcheck_impl.py L461 (worker loop) | `isinstance(sec, dict) and not sec.get("healthchecks_enabled", True)` | Test_Dhc12_HealthchecksEnabledSwitch (3 tests) | Full MC/DC |
+| D_hc13: MultiCheckAggregate | statuspage/healthcheck_probes.py L429 (`aggregate_service_status`) | `known` gate + max over `_STATUS_RANK` (red > degraded > green) | Test_Dhc13_MultiCheckAggregate (5 tests) | Full MC/DC |
 | D_hc14: TypeChangePortGate | statuspage/routes_healthcheck.py L428 (`_apply_healthchecks_update`) | `new_type == "tcp" and hc_config.get("port") is None` | Test_Dhc14_TypeChangePortGate (3 tests) | Full MC/DC |
 | D_idle1: SessionIdleGate | statuspage/auth.py L317 (`enforce_session_idle_expiry`) | `session.get("admin") and last is not None` | Test_D_idle1_SessionIdleGate (4 tests) | Full MC/DC |
-| D_mx1: ErrorClassChain | statuspage/_healthcheck_impl.py L600 | `ok` / `detail.error_class or (classify_http(code) if code is not None else "") or "probe_error"` | Test_Dmx1_ErrorClassChain (4 tests) | Full MC/DC |
+| D_mx1: ErrorClassChain | statuspage/_healthcheck_impl.py L260 | `ok` / `detail.error_class or (classify_http(code) if code is not None else "") or "probe_error"` | Test_Dmx1_ErrorClassChain (4 tests) | Full MC/DC |
 | D_mx2: PercentileBoundary | statuspage/metrics.py (`percentile`) | empty / `q <= 0` / `q >= 1` / rank clamp | Test_Dmx2_PercentileGate (5 tests) | Full MC/DC |
 | D_mx3: MetricsSelection | statuspage/metrics.py (`golden_signals`) | `started_at >= cutoff` AND optional `check_name = ?` | Test_Dmx3_SelectionGate (4 tests) | Full MC/DC |
 | D_mx4: MetricsTokenGate | statuspage/routes_metrics.py L58 (`metrics_prometheus`) | `not expected` (404) / `not compare_digest` (403) | Test_Dmx4_TokenGate (4 tests) | Full MC/DC |
@@ -55,7 +55,7 @@ Prove that every guard condition in compound boolean expressions **independently
 | D_inc_status: IncidentStatus | statuspage/incidents.py L59 (`_validate_status`) | `not isinstance(status, str) or status not in INCIDENT_STATUSES` | Test_D_inc_status (3 tests) | Full MC/DC |
 | D_mnt_state: MaintenanceState | statuspage/maintenance.py L75 (`_state`) | `if now < start: 'upcoming'; if now <= end: 'active'` | Test_D_mnt_state (4 tests) | Full MC/DC |
 | D_ann_enqueue: AnnounceChannels | statuspage/announcements.py L121 (`_enqueue`) | `if not conf["enabled"]: return; if conf["webhook_url"]; if conf["email_recipients"]` | Test_D_ann_enqueue (4 tests) | Full MC/DC |
-| D_maint_item: MaintenanceItemState | statuspage/render.py L103 (`viewer_item`) | `window.get("state") == "active" and item["name"] in window.get("affected_services", [])` | Test_D_maint_item (4 tests) | Full MC/DC |
+| D_maint_item: MaintenanceItemState | statuspage/render.py L104 (`viewer_item`) | `window.get("state") == "active" and item["name"] in window.get("affected_services", [])` | Test_D_maint_item (4 tests) | Full MC/DC |
 | D_up1: UptimeDayState | statuspage/rollups.py L204 (`uptime_history`) | `uptime_pct >= 100 → up; elif ok == 0 → down; else degraded` | Test_D_up1 (3 tests) | Full MC/DC |
 | D_spark1: SparklineValuesGate | statuspage/rollups.py L248 (`sparkline_svg`) | `if present: ... if val is None: continue` | Test_D_spark1 (3 tests) | Full MC/DC |
 
@@ -404,9 +404,9 @@ without a live network.
 
 ### MC/DC Tests (`test_healthcheck_mc_dc.py`)
 
-- **D_hc1** (L582): `code is not None and code in healthy_codes and body_ok` — 4 tests (baseline, C1=F, C2=F, plus a custom whitelisted code)
-- **D_hc2** (L272): `not url or not isinstance(url, str) or not url.strip()` — 5 tests (C1, C2, C3 each independently, baseline)
-- **D_hc3** (L204), **D_hc5** (L263), **D_hc7** (L389), **D_hc12** (L827), **D_hc13** (L627), **D_hc14** (routes_healthcheck.py L428) — the remaining healthcheck decision classes in the table above
+- **D_hc1** (L241): `code is not None and code in healthy_codes and body_ok` — 4 tests (baseline, C1=F, C2=F, plus a custom whitelisted code)
+- **D_hc2** (healthcheck_probes.py L220): `not url or not isinstance(url, str) or not url.strip()` — 5 tests (C1, C2, C3 each independently, baseline)
+- **D_hc3** (healthcheck_probes.py L163), **D_hc5** (healthcheck_probes.py L203), **D_hc7** (healthcheck_probes.py L337), **D_hc12** (_healthcheck_impl.py L461), **D_hc13** (healthcheck_probes.py L429), **D_hc14** (routes_healthcheck.py L428) — the remaining healthcheck decision classes in the table above
 - **Worker Lock**: fcntl-based file lock proves single-worker guarantee across gunicorn processes
 
 ---

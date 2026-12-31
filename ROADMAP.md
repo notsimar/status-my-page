@@ -1,6 +1,6 @@
 # status-my-page — Roadmap
 
-**Date:** 2026-12-31 · **Baseline commit:** `9f49706` (main) · **Current:** Phase 3 (committed 2026-12-31, after `c29b767`) · **Version:** 3.4
+**Date:** 2026-12-31 · **Baseline commit:** `9f49706` (main) · **Current:** `v1.5.0` (`71fa2eb`, Phase 3 released) · **Version:** 3.4
 
 > Supersedes v2.1. That version planned a public, Statuspage-style product.
 > This one plans the product actually wanted: **a standalone admin dashboard
@@ -62,7 +62,7 @@ Measured after Phase 1 (`363976f`, tag `v1.3.0`): `scripts/validate.sh` 22/22,
 Measured after Phase 2 (`c29b767`, tag `v1.4.0`): 930 tests, 85% coverage,
 54 routes across route modules (none over 500 lines), DB schema v3.
 
-Measured after Phase 3 (committed 2026-12-31): 944 tests, 85% coverage,
+Measured after Phase 3 (`71fa2eb`, tag `v1.5.0`): 944 tests, 85% coverage,
 56 routes, DB schema v4; `_healthcheck_impl.py` split (586 lines +
 `healthcheck_probes.py` 432 lines).
 

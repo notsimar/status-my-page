@@ -528,7 +528,10 @@ page shows uptime bars too, and shows a service's latency sparkline only when
 opted in per service from the dashboard Reliability panel (or
 `POST /api/items/<item_id>/publish-latency`). All SVG is inline — no external
 assets. Rollups live in the SQLite database, so existing `scripts/backup.sh`
-database backups include them.
+database backups include them. Rollups accrue from the first sample recorded
+after upgrading; historical days without rollups render as `unknown` (the
+existing 24h of raw samples can be folded in per day with
+`rollups.rebuild_day(conn, day)` if immediate history is wanted).
 
 **Docker note:** the image still binds `0.0.0.0` inside the container (required
 for published ports); the loopback default applies to `install.sh`/`start.sh`.

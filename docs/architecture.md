@@ -209,7 +209,8 @@ app.py                      # composition root: app factory, route table, header
     ├── announcements.py     # announcement distribution list/channel (C5)
     ├── auth.py              # session, CSRF, rate limit, login lockout, idle expiry
     ├── healthcheck.py       # integration facade; loads implementation from _healthcheck_impl.py
-    ├── _healthcheck_impl.py # worker thread, bounded probe pool, curl/ping/tcp/soap dispatch
+    ├── _healthcheck_impl.py # worker thread, bounded probe pool, status writes, one-shot run
+    ├── healthcheck_probes.py # pure parser/validators, ping/tcp/curl/soap probes, aggregation
     ├── slack.py             # persistent Slack outbox + digest flush on logout
     └── logging_setup.py     # structured access.log / app.log (rotating, per-request ids)
 constants.py                 # shared tunables (timeouts, caps, ports)
@@ -315,12 +316,15 @@ worker loop (one thread, fcntl-locked to a single instance)
 
 **Safety caps** (constants.py / implementation): `HEALTHCHECK_INTERVAL_DEFAULT` 60s, `HEALTHCHECK_TIMEOUT_DEFAULT` 10s, `HEALTHCHECK_RETRIES_DEFAULT` 2 (retries are clamped to a minimum of 1 at parse time — see the retry ladder above). Redirect depth 5, curl max-time = timeout + 5.
 
-> Note: `_healthcheck_impl.py` is the sole, running healthcheck implementation
-> (loaded as top-level `healthcheck` via the repo-root alias). An earlier
-> unfinished modular split (`_healthcheck_parsing.py`, `_healthcheck_probing.py`,
+> Note: the running healthcheck implementation is `_healthcheck_impl.py`
+> (loaded as top-level `healthcheck` via the repo-root alias) plus its pure
+> helper module `healthcheck_probes.py` (split in Phase 3/R1 to stay under the
+> size budget; the worker re-imports those names so the single-module shim and
+> monkeypatch contract are unchanged). An earlier unfinished modular split
+> (`_healthcheck_parsing.py`, `_healthcheck_probing.py`,
 > `_healthcheck_worker.py`) was never imported and was deleted
 > (commit `9a98f46`); test docstrings reference the historical function names
-> only and still resolve against `_healthcheck_impl.py`.
+> and resolve against the current modules.
 
 **Restart semantics:** `PUT /api/healthchecks/<name>` (or delete/create) changes take effect on the worker's *next poll cycle* — it re-reads config from disk every loop rather than restarting. No process restart is needed. The per-item history prune carries an outer `item_id = ?` filter so one item flipping can never wipe another item's history (regression-tested).
 
