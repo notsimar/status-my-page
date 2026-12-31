@@ -118,10 +118,10 @@ start.sh
     │   spaces/quotes survive export
     │
     └── Launch gunicorn in the background
-        └── nohup .venv/bin/gunicorn --bind 0.0.0.0:8920 --workers 1 --threads 4 --timeout 30 app:app
+        └── nohup .venv/bin/gunicorn --bind 127.0.0.1:8920 --workers 1 --threads 4 --timeout 30 app:app
             >> logs/server.log 2>&1 &
         ├── Write PID to .server.pid (for stop.sh)
-        └── Print "Running on http://0.0.0.0:8920 (PID $!, gunicorn)"
+        └── Print "Running on http://127.0.0.1:8920 (PID $!, gunicorn)"
 ```
 
 ### Notes
@@ -252,7 +252,7 @@ Automated, interactive deployment wizard for turning a bare Linux server into a 
 | `--admin-user USER` | `SP_ADMIN_USER` | prompt (`admin`) | Admin username |
 | `--admin-pass PASS` | `SP_ADMIN_PASS` | prompt | Admin password (hashed with scrypt, never stored in plaintext) |
 | `--port N` | `STATUS_PORT` | `8920` | Listen port (1–65535) |
-| `--host ADDR` | `STATUS_BIND` | `0.0.0.0` | Bind address |
+| `--host ADDR` | `STATUS_BIND` | `127.0.0.1` | Bind address (loopback by default) |
 | `--workers N` | — | `1` | Gunicorn worker count (threads handle concurrency) |
 | `--force-env` | `SP_INSTALL_OVERRIDE_ENV=1` | off | Overwrite an existing `.env.local` with the supplied credentials |
 | `-h` / `--help` | — | — | Show usage |

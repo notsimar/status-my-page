@@ -157,10 +157,10 @@ if [ -n "$COV" ]; then ok "B3 coverage" "total $COV"; else no "B3 coverage" "cou
 # ── C. Contracts ─────────────────────────────────────────────────
 echo "[C] contracts" >&2
 RULES=$("$PY" -c "import app;print(len(list(app.app.url_map.iter_rules())))" 2>/dev/null)
-if [ "$RULES" = "30" ]; then
-  ok "C1 url_map" "30 rules (matches documented contract)"
+if [ "$RULES" = "34" ]; then
+  ok "C1 url_map" "34 rules (matches documented contract)"
 else
-  no "C1 url_map" "got ${RULES:-error}, expected 30"
+  no "C1 url_map" "got ${RULES:-error}, expected 34"
 fi
 
 if "$PY" -c "

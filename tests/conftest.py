@@ -27,6 +27,8 @@ os.environ["STATUS_DISABLE_HEALTHCHECKS"] = "1"
 # Keep the webhook/email outbox drainer out of the test process so delivery is
 # driven explicitly by each test (no background thread racing on the DB).
 os.environ["STATUS_DISABLE_NOTIFICATIONS"] = "1"
+# Keep the Phase 1 publisher loop out of the test process too.
+os.environ["STATUS_DISABLE_PUBLISHER"] = "1"
 
 import app as app_obj  # noqa: E402
 import statuspage.config as _cfg  # noqa: E402

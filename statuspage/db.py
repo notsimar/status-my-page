@@ -198,9 +198,21 @@ def _migration_v1(db: sqlite3.Connection) -> None:
     create_rate_limits_table(db)
 
 
+def _migration_v2(db: sqlite3.Connection) -> None:
+    """Publisher state (Phase 1 P3): last success hash, errors, alert state."""
+    db.execute(
+        """CREATE TABLE IF NOT EXISTS publish_state (
+            key   TEXT PRIMARY KEY,
+            value TEXT NOT NULL
+        )"""
+    )
+    db.commit()
+
+
 # (version, label, apply). Append new steps; never edit a shipped one.
 MIGRATIONS: list[tuple[int, str, Callable[[sqlite3.Connection], None]]] = [
     (1, "baseline schema including outboxes and rate limits", _migration_v1),
+    (2, "publisher state table", _migration_v2),
 ]
 SCHEMA_VERSION = MIGRATIONS[-1][0]
 

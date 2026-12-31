@@ -12,12 +12,33 @@ _base:
   admin:
     user: admin
   server:
-    host: 0.0.0.0
+    host: 127.0.0.1
     port: 8920
     secret_key_env: STATUS_SECRET_KEY
 healthchecks: {}
 settings:
+  history_enabled: false
   healthchecks_enabled: false
+  admin_only: true
+publishing:
+  enabled: false
+  paused: false
+  destination:
+    type: directory
+    directory: ''
+    filename: index.html
+    host: ''
+    user: ''
+    port: 22
+    path: ''
+    key_path: instance/publish_key
+    known_hosts: instance/known_hosts
+  interval_seconds: 30
+  debounce_seconds: 5
+  heartbeat_seconds: 300
+  retry_max_seconds: 300
+  stale_after_seconds: 900
+  reload_seconds: 60
 slack:
   enabled: false
   webhook_url: ''

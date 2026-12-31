@@ -15,7 +15,7 @@
 #   --admin-user USER       Admin username           (env: SP_ADMIN_USER)
 #   --admin-pass PASS       Admin password          (env: SP_ADMIN_PASS)
 #   --port N                Listen port             (env: STATUS_PORT, default 8920)
-#   --host ADDR             Bind address            (env: STATUS_BIND, default 0.0.0.0)
+#   --host ADDR             Bind address            (env: STATUS_BIND, default 127.0.0.1)
 #   --workers N             Gunicorn workers        (default 1)
 #   --force-env             Overwrite existing .env.local with supplied creds
 #                           (env: SP_INSTALL_OVERRIDE_ENV=1)
@@ -41,7 +41,7 @@ INSTALL_DIR=""
 ADMIN_USER="${SP_ADMIN_USER:-}"
 ADMIN_PASS="${SP_ADMIN_PASS:-}"
 STATUS_PORT="${STATUS_PORT:-8920}"
-BIND_HOST="${STATUS_BIND:-0.0.0.0}"
+BIND_HOST="${STATUS_BIND:-127.0.0.1}"
 # One worker by default: one operator with no viewer traffic needs no more,
 # and every extra worker duplicates the healthcheck and alert-drainer threads.
 # Threads (not processes) handle concurrency.

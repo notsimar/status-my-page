@@ -88,6 +88,19 @@ sudo ./install.sh /srv/status-dashboard
 `config.yaml` and DB by default, and just refreshes the app files. Pass
 `--force-env` to replace credentials.
 
+**Private by default (new installs)** — the wizard binds `127.0.0.1` and the
+default `config.yaml` ships `settings.admin_only: true`, so anonymous visitors
+see only the login page. Reach the dashboard remotely through an SSH tunnel:
+
+```bash
+ssh -L 8920:127.0.0.1:8920 user@server   # then open http://127.0.0.1:8920
+```
+
+Existing installs keep their current public behaviour until an admin enables
+**Page Settings → Admin-only dashboard** (or sets `settings.admin_only: true`
+in `config.yaml`). Set `--host 0.0.0.0` only if the server is behind a reverse
+proxy or firewall.
+
 ### Options
 
 | Flag | Env | Default | Purpose |
@@ -95,7 +108,7 @@ sudo ./install.sh /srv/status-dashboard
 | `--admin-user USER` | `SP_ADMIN_USER` | `admin` | Admin username |
 | `--admin-pass PASS` | `SP_ADMIN_PASS` | prompted | Admin password (min 8 chars recommended) |
 | `--port N` | `STATUS_PORT` | `8920` | Listen port (1–65535) |
-| `--host ADDR` | `STATUS_BIND` | `0.0.0.0` | Bind address |
+| `--host ADDR` | `STATUS_BIND` | `127.0.0.1` | Bind address (loopback by default; set `0.0.0.0` only behind a proxy/firewall) |
 | `--workers N` | — | `1` | Gunicorn worker count (threads handle concurrency) |
 | `--force-env` | `SP_INSTALL_OVERRIDE_ENV=1` | off | Overwrite existing `.env.local` even on upgrade |
 
@@ -144,12 +157,12 @@ Service is up and serving on port 8920.
   Deployment complete!
   Install dir: /opt/status-page
   Admin user:  <your_username>
-  Address:     http://0.0.0.0:8920
+  Address:     http://127.0.0.1:8920
 ========================================
 ```
 
 > **Non-root output** ends with `Non-root install complete. Start manually:
-> cd <install_dir> && ./start.sh  — Serving on http://0.0.0.0:8920` instead of
+> cd <install_dir> && ./start.sh  — Serving on http://127.0.0.1:8920` instead of
 > the systemd block.
 
 ### Post-Installation Commands
@@ -227,7 +240,7 @@ User=statuspage
 Group=statuspage
 WorkingDirectory=/opt/status-my-page/.app
 ExecStart=/opt/status-my-page/.app/.venv/bin/gunicorn \
-    --bind 0.0.0.0:8920 \
+    --bind 127.0.0.1:8920 \
     --workers 1 \
     --threads 4 \
     --timeout 30 \
@@ -260,7 +273,7 @@ sudo systemctl status status-page
 
 ## 4. Reverse Proxy Configuration
 
-**Important:** The app binds to `0.0.0.0:8920` (all interfaces). Place Nginx or Caddy in front for HTTPS termination and TLS management, and use a firewall to restrict direct access if needed.
+**Important:** New installs bind to `127.0.0.1:8920` (loopback) and ship `settings.admin_only: true`. If you put Nginx or Caddy in front on the same host, keep the loopback bind; if the proxy is remote, set `--host 0.0.0.0` / `server.host` and firewall direct access.
 
 ### Nginx Configuration
 
@@ -410,6 +423,75 @@ Notes:
   `instance` volume is persistent — which it is in the example above.
 - Healthchecks probe real network targets; a container without network
   access to your targets will flap red.
+
+---
+
+## 5b. Publishing the Static Page
+
+The publisher renders the static page from the database and pushes it to your
+internal web server whenever the rendered state changes (debounced), plus a
+periodic heartbeat so the page's age stays honest. Configure it in
+`config.yaml`:
+
+```yaml
+publishing:
+  enabled: true
+  destination:
+    type: ssh                     # or "directory"
+    host: status.example.com
+    user: deploy
+    port: 22
+    path: /var/www/status/index.html
+    key_path: instance/publish_key
+    known_hosts: instance/known_hosts
+    # directory target instead:
+    # type: directory
+    # directory: /var/www/status  # mounted share or local web root
+    # filename: index.html
+  debounce_seconds: 5
+  heartbeat_seconds: 300
+  stale_after_seconds: 900        # page shows "may be out of date" banner after this
+  reload_seconds: 60              # published page reloads itself this often
+```
+
+**SSH target setup.** The passwordless key and pinned host key live in the
+app's data directory (not `~/.ssh`, which `ProtectHome=true` hides on systemd):
+
+```bash
+ssh-keygen -t ed25519 -N "" -f instance/publish_key
+chmod 600 instance/publish_key
+ssh-keyscan -H status.example.com > instance/known_hosts
+# install instance/publish_key.pub on the web server for the deploy user and
+# restrict that key/user to the document root (a dedicated user with write
+# access only to /var/www/status, or rsync's rrsync wrapper if installed);
+# rsync must be present on the web server.
+```
+
+The app runs `rsync` over `ssh` with `StrictHostKeyChecking=yes`,
+`IdentitiesOnly=yes`, `BatchMode=yes`, `-i <key_path>` and
+`UserKnownHostsFile=<known_hosts>`. An unknown host key is refused. The upload
+goes to `<path>.tmp-<pid>` and is `mv`-ed into place, so a push failure leaves
+the previously published page intact and a viewer never sees a partial file.
+
+**Directory target** (mounted share, or the web server on the same machine)
+writes a temp file in the destination directory, fsyncs it and `os.replace`s
+it over `<directory>/<filename>` — also atomic.
+
+**Publishing panel.** In the admin dashboard, **Publishing** shows the
+destination, last success or failure reason, pending state, and offers
+**Preview** (renders the standalone page with a preview CSP), **Publish now**
+(manual push, works while paused) and **Pause** (stops automatic pushes). One
+failure alert is sent through the configured webhook/email channels, followed
+by one recovery notice when publishing succeeds again.
+
+**Page age.** Every published page embeds its generation timestamp, its local
+"as of" time, a stale threshold and a self-reload timer. If the page is older
+than `stale_after_seconds`, an already-open browser tab shows a "may be out of
+date" banner — computed entirely in the page from the embedded timestamp, so
+it works even when the dashboard and publisher are down.
+
+**Docker note:** the image still binds `0.0.0.0` inside the container (required
+for published ports); the loopback default applies to `install.sh`/`start.sh`.
 
 ---
 
@@ -607,7 +689,7 @@ python3 -c "from werkzeug.security import generate_password_hash; print(generate
 
 This means Nginx can't connect to Gunicorn. Common causes:
 - Gunicorn crashed or didn't start — check `journalctl -u status-page`
-- Wrong bind address in systemd unit — must be `0.0.0.0:8920` (or `127.0.0.1:8920` if running behind a local reverse proxy)
+- Wrong bind address in systemd unit — use `127.0.0.1:8920` (default, behind a local reverse proxy or SSH tunnel) or `0.0.0.0:8920` only if firewall-restricted
 - SELinux/AppArmor blocking — temporarily disable to test: `sudo setenforce 0`
 
 ### High memory usage on server restart

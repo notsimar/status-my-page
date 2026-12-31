@@ -582,3 +582,18 @@ def _save_notifications(notify: dict) -> None:
     relies on. It is never written to logs or returned by the API.
     """
     _save_section("notifications", notify)
+
+
+def _save_publishing(publishing: dict) -> None:
+    """Atomically write the publishing section (Phase 1 publisher)."""
+    _save_section("publishing", publishing)
+
+
+def admin_only() -> bool:
+    """Whether anonymous reads are locked behind login (Phase 1 P7).
+
+    ``settings.admin_only`` — shipped true in new installs' default
+    config.yaml; existing installs opt in. Default false when the key is
+    absent so upgrades keep their current public behaviour.
+    """
+    return bool(_load_settings().get("admin_only", False))

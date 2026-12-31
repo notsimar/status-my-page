@@ -86,12 +86,26 @@ def viewer_item(item) -> dict:
     return {k: row[k] for k in VIEWER_ITEM_FIELDS}
 
 
-def build_snapshot_from_live() -> dict:
+def build_snapshot_from_live(generated_at: str | None = None,
+                             generated_iso: str | None = None,
+                             stale_after_seconds: int | None = None,
+                             reload_seconds: int | None = None) -> dict:
     """Gather the static-page snapshot from current app state (I/O lives here)."""
     from flask import current_app
 
     from statuspage.config import get_logo_local_path, get_page_title
     from statuspage.services import get_all_status_items
+
+    if stale_after_seconds is None or reload_seconds is None:
+        try:
+            from statuspage.publish import get_config as _publish_config
+            pcfg = _publish_config()
+        except Exception:
+            pcfg = {}
+        if stale_after_seconds is None:
+            stale_after_seconds = pcfg.get("stale_after_seconds", 900)
+        if reload_seconds is None:
+            reload_seconds = pcfg.get("reload_seconds", 60)
 
     items = [viewer_item(it) for it in get_all_status_items()]
 
@@ -106,6 +120,7 @@ def build_snapshot_from_live() -> dict:
         logo_b64 = base64.b64encode(logo_path.read_bytes()).decode("ascii")
         logo_mime = logo_mime_type(logo_path)
 
+    now = dt.datetime.now(dt.timezone.utc)
     return {
         "title": get_page_title(),
         "items": items,
@@ -113,8 +128,10 @@ def build_snapshot_from_live() -> dict:
         "css": css_content,
         "logo_b64": logo_b64,
         "logo_mime": logo_mime,
-        "generated_at": dt.datetime.now(dt.timezone.utc).strftime(
-            "%Y-%m-%d %H:%M:%S UTC"),
+        "generated_at": generated_at or now.strftime("%Y-%m-%d %H:%M:%S UTC"),
+        "generated_iso": generated_iso or now.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "stale_after_seconds": int(stale_after_seconds),
+        "reload_seconds": int(reload_seconds),
     }
 
 
@@ -129,4 +146,7 @@ def render_static_page(snapshot: dict) -> str:
         logo_b64=snapshot.get("logo_b64", ""),
         logo_mime=snapshot.get("logo_mime", ""),
         generated_at=snapshot["generated_at"],
-    )
+        generated_iso=snapshot.get("generated_iso", ""),
+        stale_after_seconds=snapshot.get("stale_after_seconds", 900),
+        reload_seconds=snapshot.get("reload_seconds", 60),
+   )

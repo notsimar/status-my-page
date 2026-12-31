@@ -41,6 +41,12 @@ from statuspage.config import (
     get_server_port,
 )
 from statuspage.routes_static import api_export_static
+from statuspage.routes_publish import (
+    api_publish_status,
+    api_publish_now,
+    api_publish_pause,
+    api_publish_preview,
+)
 from statuspage.auth import init_admin_auth, init_rate_limit_db
 from statuspage.db import init_db, migrate_db
 from statuspage.healthcheck import configure_healthcheck_module, start_healthchecks
@@ -199,6 +205,30 @@ def _enforce_admin_idle_expiry():
     enforce_session_idle_expiry()
 
 
+# ── Admin-only dashboard gate (Phase 1 P7) ─────────────────────────
+# When settings.admin_only is on, anonymous visitors get only the login page
+# and its assets; every other read (/, /api/status, history, settings,
+# healthchecks) is behind login. /metrics keeps its own bearer-token auth.
+@app.before_request
+def _enforce_admin_only():
+    from flask import jsonify, request, session
+    from statuspage.config import admin_only
+    from statuspage.logging_setup import request_id
+    try:
+        locked = admin_only()
+    except Exception:
+        locked = False
+    if not locked or session.get("admin"):
+        return None
+    path = request.path
+    if path.startswith("/static/") or path in (
+        "/", "/login", "/auth-check", "/api/csrf-token", "/metrics",
+    ):
+        return None
+    return jsonify(error="Not authenticated", status=401,
+                   request_id=request_id()), 401
+
+
 # ── Per-request DB connection teardown ─────────────────────────────
 # get_connection() returns a per-request singleton stored in g. It must be
 # closed at the end of every request so no connection (and its write lock)
@@ -236,13 +266,16 @@ def security_headers(response):
     response.headers["Permissions-Policy"] = (
         "camera=(), microphone=(), geolocation=()"
     )
-    response.headers["Content-Security-Policy"] = (
-        "default-src 'self'; "
-        "script-src 'self'; "
-        "style-src 'self' 'unsafe-inline'; "
-        "img-src 'self' data:; "
-        "font-src 'self';"
-    )
+    # Preview sets its own standalone CSP (inline export scripts must run
+    # there); every other response gets the strict dashboard policy.
+    if "Content-Security-Policy" not in response.headers:
+        response.headers["Content-Security-Policy"] = (
+            "default-src 'self'; "
+            "script-src 'self'; "
+            "style-src 'self' 'unsafe-inline'; "
+            "img-src 'self' data:; "
+            "font-src 'self';"
+        )
     return response
 
 
@@ -289,6 +322,16 @@ app.add_url_rule("/api/notifications", "api_notifications_update",
 app.add_url_rule("/api/notifications/test", "api_notifications_test",
                  api_notifications_test, methods=["POST"])
 
+# Publishing panel (Phase 1: P3-P6).
+app.add_url_rule("/api/publish", "api_publish_status",
+                 api_publish_status, methods=["GET"])
+app.add_url_rule("/api/publish/now", "api_publish_now",
+                 api_publish_now, methods=["POST"])
+app.add_url_rule("/api/publish/pause", "api_publish_pause",
+                 api_publish_pause, methods=["POST"])
+app.add_url_rule("/api/publish/preview", "api_publish_preview",
+                 api_publish_preview, methods=["GET"])
+
 
 # ── Initialize DB and start healthchecks ───────────────────────────
 # Ensure DB tables exist and healthcheck thread is started when running under WSGI (e.g. Gunicorn).
@@ -328,6 +371,12 @@ if not os.environ.get("STATUS_DISABLE_HEALTHCHECKS"):
 if not os.environ.get("STATUS_DISABLE_NOTIFICATIONS"):
     from statuspage.notify import start_notifier
     start_notifier()
+
+# Background publisher (Phase 1 P3). The loop itself is a no-op while
+# publishing.enabled is false; disabling the switch keeps tests deterministic.
+if not os.environ.get("STATUS_DISABLE_PUBLISHER"):
+    from statuspage.publish import start_publisher
+    start_publisher()
 
 
 # ── Main ───────────────────────────────────────────────────────────

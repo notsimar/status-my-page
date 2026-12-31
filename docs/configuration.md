@@ -73,7 +73,7 @@ settings:
 - **Override:** Can be overridden at runtime via `STATUS_ADMIN_USER` environment variable (takes precedence over the config value)
 - **Default:** `"admin"`
 
-#### `server.host` (optional, default: `"0.0.0.0"`)
+#### `server.host` (optional; code default `"0.0.0.0"`, shipped config.yaml `"127.0.0.1"`)
 - **Type:** String (IP address)
 - **Purpose:** Network interface to bind Flask server to
 - **Recommendations:**
@@ -103,6 +103,52 @@ settings:
 |---|---|---|
 | `history_enabled` | Show the per-service history button + make `GET /api/history/<id>` available | `false` |
 | `healthchecks_enabled` | Enable background execution of automated healthchecks | `true` |
+| `admin_only` | Require admin login for `/`, `/api/status`, history and other anonymous reads (new installs default `true`; existing installs opt in) | `false` |
+
+#### `publishing` (optional)
+
+Background publisher configuration (Phase 1). Defaults to disabled; when
+`enabled: true` with a destination configured, the publisher thread renders
+the static page and pushes it on change (debounced) and on a heartbeat, and
+the admin **Publishing** panel shows status, Preview, Publish now and Pause.
+
+```yaml
+publishing:
+  enabled: false
+  paused: false
+  destination:
+    type: directory          # directory | ssh
+    directory: /var/www/status   # type=directory: target directory (mounted share / local web root)
+    filename: index.html
+    host: status.example.com     # type=ssh fields
+    user: deploy
+    port: 22
+    path: /var/www/status/index.html
+    key_path: instance/publish_key
+    known_hosts: instance/known_hosts
+  interval_seconds: 30       # publisher tick
+  debounce_seconds: 5        # settle time before pushing a change
+  heartbeat_seconds: 300     # republish even when unchanged (keeps page age fresh)
+  retry_max_seconds: 300     # cap for exponential retry backoff
+  stale_after_seconds: 900   # P6 banner threshold (embedded in the published page)
+  reload_seconds: 60         # published page self-reload interval
+```
+
+- **Directory target** writes `<directory>/.<filename>.tmp*`, fsyncs and
+  `os.replace`s it over `<directory>/<filename>` — atomic, so viewers never
+  see a partial page and a failed write leaves the previous file intact.
+- **SSH target** runs `rsync` over `ssh` with `-i <key_path>`,
+  `StrictHostKeyChecking=yes`, `BatchMode=yes`, `IdentitiesOnly=yes` and
+  `UserKnownHostsFile=<known_hosts>`, uploads to `<path>.tmp-<pid>` and
+  `mv`s it over `<path>` remotely. An unknown host key is refused; the key is
+  expected to write only to that directory (restrict it server-side).
+- State (last success/hash, last error, consecutive failures, alert state,
+  pending change) is stored in the `publish_state` table (DB migration v2), so
+  pending work and failure status survive restarts. Only one process
+  publishes — the holder of `instance/.publisher.lock`.
+- Failure alerts go through the existing webhook/email outbox: one alert on
+  the first failure and one recovery notice when publishing succeeds again.
+- `STATUS_DISABLE_PUBLISHER=1` disables the background loop (dev/tests).
 
 
 #### `healthchecks` (optional)
@@ -227,6 +273,7 @@ remaining checks are healthy.
 | `STATUS_SLACK_WEBHOOK_URL` | Slack incoming webhook fallback | No | `https://hooks.slack.com/...` | Used when `slack.webhook_url` is unset in config.yaml (config wins if both set) |
 | `STATUS_METRICS_TOKEN` | Bearer token for `GET /metrics` (Prometheus) | No | a long random string | When unset the endpoint returns 404 (disabled). Send `Authorization: Bearer <token>`; compared timing-safely |
 | `STATUS_DISABLE_NOTIFICATIONS=1` | Don't start the webhook/email outbox drainer | No | — | Development/testing only |
+| `STATUS_DISABLE_PUBLISHER=1` | Don't start the Phase 1 static-page publisher loop | No | — | Development/testing only |
 
 > **Behind a reverse proxy?** Set `STATUS_TRUST_PROXY` to the proxy's address
 > (e.g. `127.0.0.1`) in the env file (`<install_dir>/.env.local` for install.sh

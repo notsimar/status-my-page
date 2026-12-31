@@ -8,7 +8,32 @@ HEAD.
 
 Phase 1 of the v3.1 roadmap — the page pushes itself.
 
+### Added
+- **P3** Background publisher (`statuspage/publish.py`): content-fingerprint
+  comparison against the last successful publish, debounce, retry with
+  exponential backoff, periodic heartbeat, persisted state (`publish_state`
+  table, DB migration v2) so pending work survives restarts, and a
+  cross-process `instance/.publisher.lock` so only one process publishes.
+- **P4** Push targets: atomic **directory** target (temp file + `os.replace`)
+  and **rsync over SSH** with a dedicated key, pinned known-hosts file and
+  `StrictHostKeyChecking=yes`, writing to a remote temp name and `mv`-ing it
+  into place so viewers never see a partial page.
+- **P5** Publishing panel + admin API (`GET /api/publish`,
+  `POST /api/publish/now`, `POST /api/publish/pause`,
+  `GET /api/publish/preview`) with one failure alert and one recovery notice
+  through the existing webhook/email outbox.
+- **P6** Honest page age: local "as of" time, periodic reload, and a stale
+  banner driven only by the embedded timestamp and the viewer's clock.
+- **P7** `settings.admin_only` gate: anonymous visitors get only the login
+  page and its assets. New-install defaults ship `admin_only: true` and bind
+  loopback (`127.0.0.1`); existing installs opt in via Page Settings or
+  config.yaml. `/metrics` keeps its bearer-token auth.
+- Tests: `tests/test_publish.py`, `tests/test_publish_api.py`,
+  `tests/test_admin_only.py`.
+
 ### Changed
+- `config.yaml` gains the `publishing:` section and `settings.admin_only`;
+  `STATUS_DISABLE_PUBLISHER=1` disables the background loop (tests/dev).
 - **P1** Static page rendering moved to a pure snapshot → HTML renderer
   (`statuspage/render.py`, Jinja templates `templates/static_page.html` +
   `templates/static_fragment.html`), replacing the f-string shell. Configurable

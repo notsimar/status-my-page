@@ -34,19 +34,21 @@ Three rules follow from that, and every item below is judged against them:
 
 ## 2. Where it stands
 
-**The dashboard half is strong; the push half does not exist yet.** The only way
-to produce the static page is a logged-in admin clicking "Export Static Page"
-(`GET /api/export/static`) and moving the downloaded file by hand.
+**Both halves now ship; publishing is opt-in until configured.** Phase 1 added
+the background publisher, atomic directory and rsync-over-SSH targets, the
+publishing panel and the stale-page banner. A manual "Export Static Page"
+download remains available. Publishing stays dormant until
+`publishing.enabled: true` with a configured destination.
 
 | Area | State |
 |---|---|
 | Admin dashboard: status, notes, history, reorder | Shipped |
 | Healthchecks (ping/tcp/curl/soap, worst-of per service) | Shipped |
 | Operator alerts (Slack, signed webhook, SMTP) on an outbox | Shipped; see D2, D3 |
-| Static page rendering (single file, CSS and logo inlined) | Shipped, manual download only |
-| **Automatic publishing to a destination** | **Missing** |
-| **Publish status, failure alerts, staleness warning** | **Missing** |
-| Running the admin app without a public page | Missing: `/`, `/api/status` and enabled history are anonymous |
+| Static page rendering (single file, CSS and logo inlined) | Shipped: deterministic Jinja renderer (`statuspage/render.py`), manual download + Preview |
+| **Automatic publishing to a destination** | Shipped (Phase 1 P3/P4): change-driven with debounce/heartbeat, directory and rsync-over-SSH targets, single publisher process |
+| **Publish status, failure alerts, staleness warning** | Shipped (P5/P6): Publishing panel, one failure + one recovery alert, local "as of" time and stale banner |
+| Running the admin app without a public page | Shipped (P7): `settings.admin_only` (default true for new installs, loopback bind); existing installs opt in |
 | Incidents, maintenance windows | Missing |
 
 Measured at the baseline: `scripts/validate.sh` 22/22, 808 tests, 89% coverage,
@@ -99,11 +101,11 @@ Replaces "export and copy" with a pipeline. Was F14, "exploratory".
 |---|---|---|---|---|
 | **P1** | ~~**One deterministic renderer**~~ **Done 2026-12-31** (`statuspage/render.py` + `templates/static_page.html`; pinned by `tests/test_static_render.py`) [E3, part of F10] | A pure function from a snapshot to HTML using Jinja, replacing the f-string shell. Configurable title. Correct logo MIME type (currently always `image/png`) | Same state gives identical bytes apart from the timestamp; the file loads with no external requests | M |
 | **P2** | ~~**Explicit viewer content**~~ **Done 2026-12-31** (`viewer_item()` allowlist; pinned by `tests/test_viewer_content.py`) | An allowlist of what may leave the dashboard. Today a note on a green service is hidden by CSS but **still in the page source**. Separate internal notes from published ones | A test plants a marker in every internal field and finds none in the output | S |
-| **P3** | **Publisher** | A background loop: render, compare a content hash with the last success, push if different. Short debounce, retry with backoff, periodic heartbeat. Only one publisher runs, using the same lock as D3 | A manual change and a healthcheck change both publish without a click; no change means no push except the heartbeat; pending work survives a restart | L |
-| **P4** | **Push to the internal web server** | **rsync over SSH** into the server's document root, with a dedicated key and pinned host key. A **directory** target (temp file + `os.replace`) covers a mounted share or a web server on the same machine, and is what the tests use | A viewer never sees a partial file; a failed push leaves the previous page intact; an unknown host key is refused; the key can write to that one directory only | M |
-| **P5** | **Publishing panel** | Last success, pending or failing state with the reason, **Preview**, **Publish now**, **Pause**. Repeated failure alerts operators through existing channels | Breaking the destination shows an error and sends one alert, then one recovery notice | M |
-| **P6** | **Honest page age** | Local "as of" time, periodic reload, and a clear banner when the page is older than a set number of heartbeats | Stop the publisher: an already-open page shows the banner with no server involved | S |
-| **P7** | **Admin-only dashboard** | Put `/`, `/api/status`, history and other anonymous reads behind login. **On by default for new installs**, bound to loopback (reach it remotely by SSH tunnel, or set the bind address); existing installs opt in once publishing works | Anonymous requests get only the login page and its assets | S |
+| **P3** | ~~**Publisher**~~ **Done 2026-12-31** (`statuspage/publish.py`, `publish_state` migration v2, `instance/.publisher.lock`) | A background loop: render, compare a content hash with the last success, push if different. Short debounce, retry with backoff, periodic heartbeat. Only one publisher runs, using the same lock as D3 | A manual change and a healthcheck change both publish without a click; no change means no push except the heartbeat; pending work survives a restart | L |
+| **P4** | ~~**Push to the internal web server**~~ **Done 2026-12-31** (`push_directory` atomic temp+`os.replace`; `push_ssh` rsync + remote `mv` with `StrictHostKeyChecking=yes` and pinned known_hosts). Directory target tested end-to-end; SSH verified with stub ssh/rsync (flags, unknown-host-key refusal, atomic move), not a live sshd | **rsync over SSH** into the server's document root, with a dedicated key and pinned host key. A **directory** target (temp file + `os.replace`) covers a mounted share or a web server on the same machine, and is what the tests use | A viewer never sees a partial file; a failed push leaves the previous page intact; an unknown host key is refused; the key can write to that one directory only | M |
+| **P5** | ~~**Publishing panel**~~ **Done 2026-12-31** (`/api/publish`, `/now`, `/pause`, `/preview`; `static/js/publish.js`) | Last success, pending or failing state with the reason, **Preview**, **Publish now**, **Pause**. Repeated failure alerts operators through existing channels | Breaking the destination shows an error and sends one alert, then one recovery notice | M |
+| **P6** | ~~**Honest page age**~~ **Done 2026-12-31** (embedded ISO timestamp + stale threshold, local "as of" time, periodic reload, banner script in `templates/static_page.html`) | Local "as of" time, periodic reload, and a clear banner when the page is older than a set number of heartbeats | Stop the publisher: an already-open page shows the banner with no server involved | S |
+| **P7** | ~~**Admin-only dashboard**~~ **Done 2026-12-31** (`settings.admin_only` gate + login page; new-install defaults `admin_only: true` and loopback bind; existing installs opt in via Page Settings) | Put `/`, `/api/status`, history and other anonymous reads behind login. **On by default for new installs**, bound to loopback (reach it remotely by SSH tunnel, or set the bind address); existing installs opt in once publishing works | Anonymous requests get only the login page and its assets | S |
 
 **Design decisions**
 

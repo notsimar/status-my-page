@@ -146,6 +146,9 @@ building with status labels. Uses the shared `_FakeSlack` webhook from
 - **test_docker_persistence.py (9 tests)**: Docker config persistence (D5) — `STATUS_CONFIG_PATH` resolution, entrypoint seeds config into the volume once at 0600 without overwriting, execs the command, Dockerfile wiring
 - **test_backup_restore.py (4 tests)**: backup/restore round trip (D7) — DB + paired config both 0600, restore reproduces identical state, prune removes both
 - **test_viewer_content.py (5 tests)**: viewer content allowlist (P2) — snapshot rows carry only allowlisted fields; a marker planted in green-service notes, extra row fields or config internals (admin, Slack, SMTP, healthcheck host) never reaches the output
+- **test_publish.py (18 tests)**: publisher loop + push targets + page age (P3/P4/P6) — first publish, unchanged/heartbeat, debounce, pending survives restart, backoff, failure keeps previous page and alerts once then recovery, atomic directory write/failure, stub ssh/rsync success, unknown host key refused, remote finalise failure keeps previous page, injection validation, page-age metadata/banner
+- **test_publish_api.py (9 tests)**: publishing API (P5) — status, preview with preview CSP, pause persistence/validation, publish-now configured/unconfigured/failure
+- **test_admin_only.py (9 tests)**: admin-only gate (P7) — anonymous sees only login page/assets, APIs 401, admin bypass, login flow, settings toggle, new-install loopback/admin_only defaults
 - **test_static_render.py (19 tests)**: deterministic static renderer (P1) — same snapshot renders identical bytes (only timestamp may differ), configurable/sanitised title, logo MIME by suffix, HTML escaping, no external requests, live page CSP-safe scripts
 - **test_ci_release.py (6 tests)**: CI and release identity (D8) — workflow runs validate on 3.10–3.14, build refuses untagged HEAD, tagged build names tarball from tag
 - **test_dev_setup.py (8 tests)**: dev-setup.sh prompts — defaults on blank input, password-mismatch re-prompt, password kept when declined, hash single-quoted, `.env.local` 0600, values survive `bash source`
@@ -406,10 +409,10 @@ python -m pytest tests/ -v
 
 The structural suite is deliberately **brittle** because it should fail if a guard's logic changes — the condition truth table will no longer match expected outputs. This is intentional: any regression in security guards or restoration logic must surface as a test failure.
 
-**Test suite size: 868 tests** (measured 2026-12-31, Python 3.14.4). Per-module
+**Test suite size: 904 tests** (measured 2026-12-31, Python 3.14.4). Per-module
 coverage below was measured the same day with `pytest-cov` over source only
 (`--cov=app --cov=constants --cov=input_filter --cov=healthcheck --cov=statuspage`);
-total statement coverage is **89%**:
+total statement coverage is **87%**:
 
 | Module | Coverage (2026-12-31) |
 |--------|----------|
@@ -423,13 +426,15 @@ total statement coverage is **89%**:
 | `statuspage/auth.py` | 92% |
 | `statuspage/routes.py` | 93% |
 | `statuspage/routes_static.py` | 100% |
-| `statuspage/render.py` | 100% |
+| `statuspage/render.py` | 96% |
 | `statuspage/db.py` | 86% |
 | `statuspage/_healthcheck_impl.py` | 87% |
 | `statuspage/logging_setup.py` | 84% |
 | `statuspage/notify.py` | 85% |
-| `statuspage/config.py` | 85% |
-| `app.py` | 71% |
+| `statuspage/config.py` | 84% |
+| `app.py` | 73% |
+| `statuspage/publish.py` | 71% |
+| `statuspage/routes_publish.py` | 86% |
 | `statuspage/healthcheck.py` | 67% |
 
 `app.py` (71%) is a composition root: the uncovered lines are the dotenv /

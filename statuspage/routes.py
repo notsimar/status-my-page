@@ -33,7 +33,7 @@ from statuspage.config import (
     HEALTHCHECKS_CFG_LOCK,
     _load_healthchecks, _save_healthchecks,
     _load_settings, _save_settings, history_enabled, healthchecks_enabled,
-    config_write_lock,
+    admin_only, config_write_lock,
 )
 from statuspage import slack as slack_mod
 from statuspage.config import _save_slack
@@ -60,10 +60,13 @@ def status_page():
     is_admin = session.get("admin", False)
     csrf = get_csrf() if is_admin else ""
     from statuspage.config import get_logo_url, get_page_title
+    if admin_only() and not is_admin:
+        # P7: anonymous visitors get only the login page (no status data).
+        return render_template("login.html", page_title=get_page_title())
     return render_template(
         "index.html", items=items, session_admin=is_admin, csrf_token=csrf,
         history_enabled=history_enabled(), healthchecks_enabled=healthchecks_enabled(),
-        logo_url=get_logo_url(), page_title=get_page_title()
+        admin_only=admin_only(), logo_url=get_logo_url(), page_title=get_page_title()
     )
 
 
@@ -700,6 +703,7 @@ def api_settings_status():
     return jsonify({
         "history_enabled": history_enabled(),
         "healthchecks_enabled": healthchecks_enabled(),
+        "admin_only": admin_only(),
     })
 
 
@@ -715,8 +719,9 @@ def api_settings_update():
     if not isinstance(data, dict):
         return jsonify(error="Invalid JSON"), 400
 
-    if "history_enabled" not in data and "healthchecks_enabled" not in data:
-        return jsonify(error="history_enabled or healthchecks_enabled is required"), 400
+    if ("history_enabled" not in data and "healthchecks_enabled" not in data
+            and "admin_only" not in data):
+        return jsonify(error="history_enabled, healthchecks_enabled or admin_only is required"), 400
 
     settings = _load_settings()
     res = {"ok": True}
@@ -734,6 +739,13 @@ def api_settings_update():
             return jsonify(error="healthchecks_enabled must be a boolean"), 400
         settings["healthchecks_enabled"] = hc_enabled
         res["healthchecks_enabled"] = hc_enabled
+
+    if "admin_only" in data:
+        locked = data.get("admin_only")
+        if not isinstance(locked, bool):
+            return jsonify(error="admin_only must be a boolean"), 400
+        settings["admin_only"] = locked
+        res["admin_only"] = locked
 
     _save_settings(settings)
     return jsonify(res)

@@ -42,6 +42,16 @@
             font-size: 0.75rem;
             color: var(--text-muted);
         }
+        .stale-banner {
+            margin: 0 0 1rem;
+            padding: 0.75rem 1rem;
+            border-radius: 8px;
+            border: 1px solid #f59e0b;
+            background: rgba(245, 158, 11, 0.12);
+            color: var(--text);
+            font-size: 0.9rem;
+            text-align: center;
+        }
     </style>
 </head>
 <body>
@@ -58,6 +68,9 @@
             {% endif %}
             <div class="top-bar-placeholder" aria-hidden="true"></div>
         </div>
+        <div id="staleBanner" class="stale-banner" role="status" hidden>
+            This status page may be out of date — last updated at <span id="staleAsOf">{{ generated_at }}</span>.
+        </div>
         <header>
             <h1>{{ title }}</h1>
             <div class="overall-badge {{ overall.css_class }}">{{ overall.text }}</div>
@@ -68,7 +81,7 @@
         </div>
 
         <div class="static-footer">
-            Generated: {{ generated_at }}
+            <span id="asOf" data-generated-iso="{{ generated_iso }}" data-stale-after="{{ stale_after_seconds }}" data-reload-after="{{ reload_seconds }}">Generated: {{ generated_at }}</span>
         </div>
     </div>
     <script>
@@ -95,6 +108,34 @@
                 sync();
             });
             sync();
+        })();
+    </script>
+    <script>
+        /* Honest page age (P6): local "as of" time, a stale banner driven only
+           by the embedded timestamp and the viewer's clock (works when the
+           publisher/dashboard is down), and periodic self-reload. */
+        (function () {
+            var el = document.getElementById('asOf');
+            if (!el) return;
+            var iso = el.getAttribute('data-generated-iso');
+            var staleAfter = parseInt(el.getAttribute('data-stale-after'), 10) || 900;
+            var reloadAfter = parseInt(el.getAttribute('data-reload-after'), 10) || 60;
+            var generatedMs = iso ? Date.parse(iso) : NaN;
+            if (!isNaN(generatedMs)) {
+                try {
+                    var local = new Date(generatedMs).toLocaleString();
+                    el.textContent = 'As of ' + local;
+                    var staleAsOf = document.getElementById('staleAsOf');
+                    if (staleAsOf) staleAsOf.textContent = local;
+                } catch (e) {}
+                var check = function () {
+                    var banner = document.getElementById('staleBanner');
+                    if (banner) banner.hidden = (Date.now() - generatedMs) <= staleAfter * 1000;
+                };
+                check();
+                setInterval(check, 30000);
+            }
+            setTimeout(function () { window.location.reload(); }, reloadAfter * 1000);
         })();
     </script>
 </body>

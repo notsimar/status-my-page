@@ -708,6 +708,32 @@ historyEnabled && historyEnabled.addEventListener('change', async () => {
     }
 });
 
+// ── Settings: admin-only dashboard on/off (admin only) ────────────
+const adminOnlyEnabled = document.getElementById('adminOnlyEnabled');
+const adminOnlyState = document.getElementById('adminOnlyState');
+
+adminOnlyEnabled && adminOnlyEnabled.addEventListener('change', async () => {
+    if (!document.body.classList.contains('admin')) return;
+    const target = adminOnlyEnabled.checked;
+    if (adminOnlyState) adminOnlyState.textContent = 'Saving…';
+    adminOnlyEnabled.disabled = true;
+    try {
+        const res = await csrfFetch('/api/settings', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ admin_only: target })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'unknown');
+        if (adminOnlyState) adminOnlyState.textContent = target ? 'Enabled' : 'Disabled';
+    } catch (err) {
+        if (adminOnlyState) adminOnlyState.textContent = 'Error: ' + err.message;
+        adminOnlyEnabled.checked = !target;
+    } finally {
+        adminOnlyEnabled.disabled = false;
+    }
+});
+
 // ── Settings: healthchecks on/off (admin only) ──────────────────
 const healthchecksEnabled = document.getElementById('healthchecksEnabled');
 const healthchecksState = document.getElementById('healthchecksState');

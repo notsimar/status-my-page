@@ -170,7 +170,7 @@ cd ~/status-my-page
 #   • Creates Python venv + installs dependencies (PyPI or bundled vendor/ wheels)
 #   • Prompts for admin credentials (stored in <install_dir>/.env.local, mode 0600)
 #   • Seeds the SQLite database from config.yaml
-#   • Root mode: Gunicorn bound to 0.0.0.0:8920 under systemd
+#   • Root mode: Gunicorn bound to 127.0.0.1:8920 under systemd (loopback by default)
 #   • Non-root mode: tells you to start with ./start.sh
 sudo ./install.sh
 ```
@@ -246,7 +246,7 @@ User=statuspage
 Group=statuspage
 WorkingDirectory=/opt/status-page
 ExecStart=/opt/status-page/.venv/bin/gunicorn \
-    --bind 0.0.0.0:8920 \
+    --bind 127.0.0.1:8920 \
     --workers 1 \
     --threads 4 \
     --timeout 30 \
@@ -267,7 +267,7 @@ sudo systemctl status status-page
 
 ### 🔁 Behind a reverse proxy (recommended for production)
 
-The app binds to `0.0.0.0:8920` (all interfaces). For production, put Nginx or Caddy in front to serve over HTTPS and restrict direct access with a firewall if needed:
+New installs bind to `127.0.0.1:8920` (loopback) and require login (`settings.admin_only: true`); reach the dashboard via an SSH tunnel or set `--host 0.0.0.0` only behind a proxy/firewall. For production, put Nginx or Caddy in front to serve over HTTPS:
 
 **Nginx example:**
 
