@@ -43,7 +43,7 @@ expected observable result, and — for the recorded run — the actual result.
 
 **Out of scope (covered elsewhere — see §11):**
 
-- Structural/MC/DC proofs of boolean guards → `docs/testing.md`, 746 automated tests
+- Structural/MC/DC proofs of boolean guards → `docs/testing.md`, 808 automated tests
 - Installation, systemd, Docker, and backup scripts → `docs/deployment-guide.md`
 - Load/performance/soak testing (no baseline exists yet)
 - Browser-rendered UI interaction (covered by `tests/test_ux_features.py` and manual walkthrough `docs/walkthrough-2026-08-21.md`)
@@ -66,7 +66,7 @@ attributable:
 
 | Level | Mechanism | Scope | Evidence |
 |---|---|---|---|
-| **L1 Unit / structural** | `pytest` (746 tests) | Functions, guards, MC/DC truth tables | `pytest -q` → exit 0 |
+| **L1 Unit / structural** | `pytest` (808 tests) | Functions, guards, MC/DC truth tables | `pytest -q` → exit 0 |
 | **L2 Component** | `pytest` with Flask `test_client` | Routes with seeded temp DB | per-module results |
 | **L3 Functional system** | `scripts/system_test_walk.py` over real HTTP against a running instance | End-to-end flows, real sockets, real SMTP, real subprocesses | this document, §9 |
 
@@ -153,7 +153,7 @@ python scripts/system_test_walk.py http://127.0.0.1:8933
 
 ## 6. Entry and exit criteria
 
-**Entry:** L1 suite green (746 passed); instance starts and answers `GET /`
+**Entry:** L1 suite green (808 passed); instance starts and answers `GET /`
 with 200; sinks reachable.
 
 **Exit:** all TC-01…TC-33 PASS; no open Severity-1/2 defects; restart
@@ -454,12 +454,12 @@ Suspected area:module
 | FR-10 | TC-09 | `test_mc_dc.py::Test_D6/D9`, `test_metrics_mc_dc.py::Test_Dmx4` |
 | FR-11 | TC-29 | `test_routes_and_features.py` (lockout) |
 | FR-12 | TC-10 | `test_mc_dc.py`, `test_ux_features.py` |
-| FR-13 | TC-11 | `test_structural.py::Test_D5_SetNotesGuard` |
+| FR-13 | TC-11 | `test_structural.py::TestSetNotesPersistenceRegression` |
 | FR-14 | TC-12 | `test_history.py` |
 | FR-15 | TC-13, TC-14 | `test_routes_and_features.py` |
 | FR-16 | TC-15 | `test_routes_and_features.py` |
-| FR-17 | TC-17 | `test_mc_dc.py::Test_D7_DeleteCleanupGate` |
-| FR-18 | TC-16 | `test_structural.py::Test_D4_ReorderOverride` |
+| FR-17 | TC-17 | `test_mc_dc.py::Test_D7_PruneTargetGate` |
+| FR-18 | TC-16 | `test_structural.py::TestReorderPersistenceRegression` |
 | FR-19 | TC-18, TC-20 | `test_healthcheck_admin.py` |
 | FR-20 | TC-19 | `test_healthcheck.py` |
 | FR-21 | TC-21b | `test_healthcheck_mc_dc.py`, `test_metrics.py` |
@@ -499,4 +499,4 @@ Suspected area:module
 
 ---
 
-*Document version: 1.0 | Last updated: 2026-12-20 | Author: Simar Sahni*
+*Document version: 1.1 | Last updated: 2026-12-31 | Author: Simar Sahni*

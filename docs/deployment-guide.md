@@ -408,23 +408,40 @@ echo | openssl s_client -connect status.yourdomain.com:443 -servername status.yo
 
 ### Application Logs
 
-All logs go to the `logs/` directory:
-- `logs/server.log` — Flask/Werkzeug server stdout (development)
-- `logs/access.log` — Gunicorn access log (production, via systemd redirect)
-- `logs/app.log` — Application events: login ok/failed/rate-limited (with client IP + User-Agent), Slack flush results
-- `logs/access.log` (application) — Structured per-request lines with client IP (X-Forwarded-For aware), browser/OS summary, method, path, status, duration; rotates at 5 MB × 3 backups
+The app writes two structured, self-rotating logs under `logs/`:
 
-**Slack integration** (optional): set `slack.enabled: true` and
-`slack.webhook_url` in config.yaml (or `STATUS_SLACK_WEBHOOK_URL` env var).
-Status changes queue to a persistent outbox; one digest message posts on
-admin logout. See [configuration.md](./configuration.md#slack-notifications-optional).
-- `logs/error.log` — Gunicorn error log (production)
+- `logs/access.log` — one line per request: client IP (X-Forwarded-For aware
+  with `STATUS_TRUST_PROXY`), browser/OS summary, method, path, status,
+  duration, response size and request id.
+- `logs/app.log` — application and security events: login ok/failed/rate-limited
+  (with client IP + User-Agent), Slack flush results, and the traceback of every
+  unhandled exception, tagged with the request id.
+
+Both rotate at **5 MiB × 3 backups** by default and are safe with more than one
+gunicorn worker (`SafeRotatingFileHandler` serialises rollover through a lock
+file). Tune with `STATUS_LOG_LEVEL`, `STATUS_LOG_MAX_BYTES` and
+`STATUS_LOG_BACKUPS` (see [configuration.md](./configuration.md#2-environment-variables)).
+
+Gunicorn's own output is separate: `start.sh` sends it to `logs/server.log`
+(development), and the manual systemd example in §3 writes `logs/error.log`;
+the systemd unit installed by `install.sh` uses the journal instead
+(`journalctl -u status-page`).
+
+**Alerting** (optional): Slack status changes queue to a persistent outbox and
+post one digest on admin logout — set `slack.enabled: true` and
+`slack.webhook_url` in config.yaml (or `STATUS_SLACK_WEBHOOK_URL`). Generic
+webhooks (HMAC-signed) and email through a user-configured SMTP relay are
+configured in the admin "Webhook & Email Alerts" panel or under
+`notifications:` — see
+[configuration.md](./configuration.md#8-webhook--email-notifications-optional).
 
 ### Monitoring with Prometheus/Grafana
 
-For scrape-based monitoring, point at the JSON endpoint `GET /api/status`
-(lightweight, no auth, returns each service's `id`/`name`/`status`/`notes`)
-rather than the HTML `/` page. There is no `/metrics` exporter.
+`GET /metrics` exports the per-check golden signals (latency, traffic,
+classified errors, saturation) as Prometheus text. It is gated by a static
+bearer token: set `STATUS_METRICS_TOKEN` (e.g. in `/etc/status-page/env`) and
+configure the scrape with it. When the variable is unset the endpoint answers
+`404`, so it stays invisible unless you opt in; a wrong token gets `403`.
 
 ```yaml
 # prometheus.yml
@@ -432,25 +449,30 @@ scrape_configs:
   - job_name: 'status-page'
     static_configs:
       - targets: ['localhost:8920']
-    # Up/down + response-time probing; derive status metrics from
-    # GET /api/status responses in a recording rule or textfile collector.
-    metrics_path: /api/status
+    metrics_path: /metrics
     scrape_interval: 30s
+    authorization:
+      type: Bearer
+      credentials: <STATUS_METRICS_TOKEN>
 ```
+
+The same data as JSON is available to an authenticated admin at
+`GET /api/metrics` (`?window=<minutes>`, `?check=<name>`). For a simple
+up/down probe without a token, `GET /api/status` still returns the lightweight
+public JSON (`id`/`name`/`status`/`notes`).
 
 ### Log Rotation
 
-The app writes its own rotating file logs via `logging_setup.py`:
-`logs/server.log` and `logs/error.log`, **5 MB per file × 3 backups**
-(`RotatingFileHandler(maxBytes=5*1024*1024, backupCount=3)`). No restart or
-manual rotation is needed — the handler rotates automatically when a file
-exceeds 5 MB.
+The app logs rotate themselves (`logs/access.log`, `logs/app.log`):
+**5 MiB per file × 3 backups** by default
+(`STATUS_LOG_MAX_BYTES` / `STATUS_LOG_BACKUPS`), with no restart or manual
+rotation needed. The rotation is multi-worker safe — the handler shares a lock
+file next to the log and re-checks the inode on each write, so two gunicorn
+workers cannot corrupt or lose a rollover.
 
 Under systemd the journal covers gunicorn's own stderr; check sizing with:
 ```bash
 journalctl --disk-usage -u status-page
-# Rotate the app's file logs manually if you need to
-sudo systemctl restart status-page
 ```
 
 ---
@@ -554,4 +576,4 @@ sudo systemctl start status-page
 
 ---
 
-*Document version: 1.3 | Last updated: 2026-08-27 | Author: Simar Sahni*
+*Document version: 1.4 | Last updated: 2026-12-31 | Author: Simar Sahni*

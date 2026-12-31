@@ -29,6 +29,11 @@
 | `scripts/install_logo.sh` | Install customer logos into `static/logos/` + write config.yaml logo section | None (user) | `static/logos/`, `config.yaml` |
 | `lib.sh` (sourced, not run) | Shared error-reporting helpers: die/warn/step/ok/run_step/require_cmd | — | — |
 | `dev-setup.sh` | Interactive developer quick-start: git pull, venv, prompts, env | None (user) | Creates `.env.local`, venv, `instance/` DB |
+| `scripts/backup.sh` + `scripts/backup_db.py` | SQLite backup via the SQLite backup API: create, `--list`, `--prune`, interactive `--restore` (30-day default retention) | None (user) | Writes `backups/` |
+| `scripts/export_db.py` | Nightly JSON export of `status_items` + `status_history` with 30-day retention | None (user) | Writes `exports/` |
+| `scripts/validate.sh` | Single-command validation gate (22 checks: static, suite, contracts, budgets, hygiene, live 33-case walker) | None (user) | None (uses a throwaway copy) |
+| `scripts/system_test_walk.py` + `scripts/system_test_sink.py` | 33-case live functional walker (stdlib HTTP) + local HTTP/SMTP sink for healthcheck and alert verification | None (user) | Writes `/tmp/notify_e2e/*` |
+| `scripts/fake_slack.py` | Local mock Slack incoming webhook for manual testing | None (user) | None |
 
 
 ---
@@ -208,7 +213,7 @@ rebuild.sh
     │   └── python3 -m venv .venv
     │
     ├── Activate venv & install pip dependencies
-    │   └── pip install -r requirements.txt  (flask + pyyaml)
+    │   └── pip install -r requirements.txt  (flask, gunicorn, pyyaml, python-dotenv)
     │
     ├── Run any pending database migrations
     │   └── Calls init_db() which CREATEs tables IF NOT EXISTS
@@ -234,11 +239,37 @@ rebuild.sh
 
 ### Purpose
 
-Automated, interactive deployment wizard for turning a bare Linux server into a production-ready instance of the app. Runs as root via sudo.
+Automated, interactive deployment wizard for turning a bare Linux server into a production-ready instance of the app. Runs as the invoking user (non-root by default); root mode additionally installs a hardened systemd unit.
 
-### Interactive Prompts & Defaults
+### Usage
 
+```bash
+./install.sh [OPTIONS] [INSTALL_DIR]     # default: $HOME/.local/share/status-page
+```
 
+| Option | Env equivalent | Default | Meaning |
+|---|---|---|---|
+| `--admin-user USER` | `SP_ADMIN_USER` | prompt (`admin`) | Admin username |
+| `--admin-pass PASS` | `SP_ADMIN_PASS` | prompt | Admin password (hashed with scrypt, never stored in plaintext) |
+| `--port N` | `STATUS_PORT` | `8920` | Listen port (1–65535) |
+| `--host ADDR` | `STATUS_BIND` | `0.0.0.0` | Bind address |
+| `--workers N` | — | `2` | Gunicorn worker count |
+| `--force-env` | `SP_INSTALL_OVERRIDE_ENV=1` | off | Overwrite an existing `.env.local` with the supplied credentials |
+| `-h` / `--help` | — | — | Show usage |
+
+### Modes
+
+- **Interactive** (default) — prompts for admin credentials.
+- **Non-interactive** — pass `--admin-user` + `--admin-pass` (or the env vars) for CI/automation; nothing prompts.
+- **Upgrade** — re-running against an existing install dir keeps its `.env.local` and DB untouched by default (`--force-env` overrides).
+
+### What it does
+
+1. Validates the install path (absolute, no `..`), then preflights for `python3` ≥ 3.9.
+2. Copies the app files and creates `.venv`, installing `requirements.txt` from `vendor/` wheels first (`--no-index --find-links`) and falling back to PyPI.
+3. Writes `.env.local` (mode `0600`) with `STATUS_ADMIN_PASS_HASH` and a generated `STATUS_SECRET_KEY`; values are single-quoted so `$` in a scrypt hash survives sourcing.
+4. Seeds the SQLite database via `init_db()`.
+5. In root mode only, installs and enables `status-page.service` with hardening (`NoNewPrivileges`, `ProtectSystem`, `ProtectHome`, `PrivateTmp`, explicit `ReadWritePaths`). Non-root mode prints the `./start.sh` command instead.
 
 ## build_release.sh
 

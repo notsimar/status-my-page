@@ -9,6 +9,7 @@
 - [5. Backup Files](#5-backup-files)
 - [6. Config Migrations](#6-config-migrations)
 - [7. Slack Notifications](#7-slack-notifications-optional)
+- [8. Webhook & Email notifications](#8-webhook--email-notifications-optional)
 
 ---
 
@@ -215,6 +216,8 @@ remaining checks are healthy.
 | `STATUS_LOG_BACKUPS` | Rotated files kept per log | No | `3` | `0` keeps only the live file |
 | `STATUS_DISABLE_HEALTHCHECKS=1` | Don't start the background healthcheck worker | No | — | Development/testing only |
 | `STATUS_SLACK_WEBHOOK_URL` | Slack incoming webhook fallback | No | `https://hooks.slack.com/...` | Used when `slack.webhook_url` is unset in config.yaml (config wins if both set) |
+| `STATUS_METRICS_TOKEN` | Bearer token for `GET /metrics` (Prometheus) | No | a long random string | When unset the endpoint returns 404 (disabled). Send `Authorization: Bearer <token>`; compared timing-safely |
+| `STATUS_DISABLE_NOTIFICATIONS=1` | Don't start the webhook/email outbox drainer | No | — | Development/testing only |
 
 > **Behind a reverse proxy?** Add `STATUS_TRUST_PROXY=1` to the env file
 > (`<install_dir>/.env.local` for install.sh deployments, or your systemd
@@ -435,5 +438,47 @@ token is never returned to the browser — only a masked form.
 
 ---
 
-*Document version: 1.3 | Last updated: 2026-08-27 | Author: Simar Sahni*
+## 8. Webhook & Email notifications (optional)
+
+Stored under the `notifications:` key (written by the admin "Webhook & Email
+Alerts" panel, or editable by hand). Both channels deliver **per status change**
+— unlike Slack's logout digest — through the durable `notification_outbox`
+table.
+
+```yaml
+notifications:
+  webhook:
+    enabled: false
+    url: ""                 # http:// or https:// only
+    secret: ""              # optional HMAC key; adds X-SMP-Signature: sha256=<hex>
+  email:
+    enabled: false
+    relay:
+      host: ""
+      port: 587             # 1–65535, default 587
+      security: starttls    # starttls | ssl | none
+      username: ""
+      password: ""          # write-only through the API; stored here (config mode 0600)
+      from_addr: ""
+    recipients: []          # up to 20 addresses; a comma/newline string is accepted
+```
+
+| Key | Default | Purpose |
+|-----|---------|---------|
+| `webhook.enabled` | `false` | Send a signed POST for every status change |
+| `webhook.url` | *(empty)* | Only `http://` or `https://`; other schemes are rejected |
+| `webhook.secret` | *(empty)* | When set, every POST carries `X-SMP-Signature: sha256=<hex>` over the raw body |
+| `email.enabled` | `false` | Send a plain-text mail for every status change |
+| `email.relay.host` / `from_addr` | *(empty)* | SMTP relay host and envelope sender (both required when email is enabled) |
+| `email.relay.security` | `starttls` | `starttls`, `ssl`, or `none` |
+| `email.recipients` | `[]` | Up to 20 validated addresses |
+
+The relay password is never returned by the API (`has_password` is reported
+instead) and a blank password on save keeps the stored value. Failed deliveries
+retry up to `NOTIFY_MAX_ATTEMPTS` (5) and keep `last_error` in the outbox.
+Payload shapes and the test endpoint: [api-reference.md](./api-reference.md#webhook--email-alerts).
+
+---
+
+*Document version: 1.4 | Last updated: 2026-12-31 | Author: Simar Sahni*
 

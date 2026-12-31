@@ -170,7 +170,7 @@ All state transitions and service entries are committed directly to SQLite (`ins
 | Config Format    | YAML (PyYAML)                    | —                            | Human-editable, standard for config files                               |
 | Password Hashing | Werkzeug scrypt                  | Bundled with Flask           | FIPS-compliant cryptographic hash                                       |
 | WSGI Server      | Gunicorn                         | 20+ (production only)        | Pre-fork worker model, signal handling                                  |
-| External Checks  | curl (CLI) / ping (CLI)          | System packages              | `--proto`, `--max-filesize`, `--max-redirs` caps; zero Python HTTP deps |
+| External Checks  | curl (CLI) / ping (CLI)          | System packages              | `--proto-redir` (http/https), `--max-time` and `--max-redirs` caps; zero Python HTTP deps |
 | Frontend         | Vanilla JS                       | ES6+                         | Zero dependencies, fast load times                                      |
 | Styling          | CSS3                             | Modern browsers              | CSS custom properties, flexbox, media queries                           |
 
@@ -323,8 +323,8 @@ worker loop (one thread, fcntl-locked to a single instance)
 | SQL Injection                     | Parameterized queries (`?` placeholders); no string interpolation into SQL                                                          | `statuspage/db.py`, `services.py`                   |
 | Plaintext password disclosure     | Only scrypt hashes in `.env` / config; never logged or returned                                                                     | `auth.py`, `config.py` `_base` filtering            |
 | Configuration exposure            | `_base.admin` (hash + secret) filtered from exposed config; `.env` is 0600                                                          | `config.py` `load_config()`                          |
-| SSRF via healthcheck URLs         | `_safe_url` (http/https only, no userinfo, host allowlist of TLDs) + curl `--proto` pinned to http/https; `_safe_host` for ping/tcp | `config.py` validation, `healthcheck.py` dispatch   |
-| Healthcheck DoS                   | per-check timeout + worker-thread cap + curl `--max-time`; feed body cap 512 KB                                                     | `healthcheck.py`, `constants.py`                    |
+| SSRF via healthcheck URLs         | `_safe_url` (http/https only, no userinfo, host allowlist of TLDs) + curl `--proto-redir` pinned to http/https; `_safe_host` for ping/tcp | `config.py` validation, `healthcheck.py` dispatch   |
+| Healthcheck DoS                   | per-check timeout + worker-thread cap + curl `--max-time` / `--max-redirs`                                                            | `healthcheck.py`, `constants.py`                    |
 
 ### 6.2 Defense-in-Depth Layers
 
@@ -386,5 +386,5 @@ record without raising.
 
 ---
 
-*Document version: 2.3 | Last updated: 2026-08-27 | Author: Simar Sahni*
+*Document version: 2.4 | Last updated: 2026-12-31 | Author: Simar Sahni*
 

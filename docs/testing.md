@@ -22,27 +22,25 @@ Prove that every guard condition in compound boolean expressions **independently
 
 | Decision | Location | Expression | Test File | Coverage |
 |----------|----------|------------|-----------|----------|
-| D1: RestoreStatus | statuspage/db.py (`sync_db_to_config`) | `not in seed_set or state in ('green','')` | Test_D1_RestoreStatus (4 tests) | Full MC/DC |
-| D2: RestoreNotes | statuspage/db.py (`sync_db_to_config`) | `not in seed_set or not note_text.strip()` | Test_D2_NotesRestore (3 tests) | Full MC/DC |
-| D3: SecurityGate | statuspage/auth.py (`require_admin`) | `_not_admin() or not _check_csrf() or not _check_mutation_rate(ip)` | Test_D3_SecurityGuard (14 tests across 4 endpoints) | Full MC/DC |
-| D4: ReorderOverride | statuspage/services.py (`reorder_items`) | `reorder_list and isinstance(reorder_list, list)` | Test_D4_ReorderOverride (7 tests) | Full MC/DC |
-| D5: SetNotesGuard | statuspage/services.py (`update_notes`) | `current_row and notes.strip()` | Test_D5_SetNotesGuard (7 tests) | Full MC/DC |
+| D3: SecurityGate | statuspage/auth.py (`require_admin`) | `_not_admin() or not _check_csrf() or not _check_mutation_rate(ip)` | Test_D3_SecurityGuard (16 tests across 5 endpoints) | Full MC/DC |
 | D6: CsrfInternalGuard | statuspage/auth.py (`check_csrf`) | `not expected or not hmac.compare_digest(sent, expected)` | Test_D6_CsrfInternalGuard (4 tests) | Full MC/DC |
-| D7: DeleteCleanupGate | statuspage/db.py (`delete_item`) | `"items" in rt and name in rt["items"]` | Test_D7_DeleteCleanupGate (5 tests) | Full MC/DC |
-| D_hc1: HealthResultGate | _healthcheck_impl.py L561 | `code is not None and code in healthy_codes` | Test_Dhc1_HealthResultGate (3 tests) | Full MC/DC |
-| D_hc2: UrlSanitisation | _healthcheck_impl.py L229 | `not url or not isinstance(url, str) or not url.strip()` | Test_Dhc2_UrlSanitisation (5 tests) | Full MC/DC |
-| D_hc3: TypeAutoDetection | _healthcheck_impl.py L170 | soap→tcp→ping→curl inference chain | Test_Dhc3_TypeAutoDetection (6 tests) | Full MC/DC |
-| D_hc5: TcpValidation | _healthcheck_impl.py L209 | host type + `_safe_host` + port range | Test_Dhc5_TcpValidation (8 tests) | Full MC/DC |
-| D_hc7: SoapResultGate | _healthcheck_impl.py L373 | `code in healthy_codes and expected in body` | Test_Dhc7_SoapResultGate (4 tests) | Full MC/DC |
-| D8: SlackEnqueueGate | statuspage/slack.py | `not enabled or not webhook_url` | Test_D8_SlackEnqueueGate (4 tests) | Full MC/DC |
+| D7: PruneTargetGate | statuspage/db.py L426 (`delete_item`) | `(cfg.get("service") or check_name) == name` | Test_D7_PruneTargetGate (3 tests) | Full MC/DC |
+| D8: SlackEnqueueGate | statuspage/slack.py | `not enabled or not webhook_url` | Test_D8_SlackEnqueueGate (3 tests) | Full MC/DC |
 | D9: CsrfMethodGate | statuspage/auth.py | `require_csrf and method not in (GET,HEAD,OPTIONS)` | Test_D9_CsrfMethodGate (4 tests) | Full MC/DC |
 | D10: SlackFlushGate | statuspage/slack.py | `enabled` / `webhook_url` / delivery-ok | Test_D10_SlackFlushGate (4 tests) | Full MC/DC |
 | D11: LogoPathEmptyTraversalGate | statuspage/config.py | `not _LOGO_PATH` / whitespace / `..` parts | Test_D11_LogoPathEmptyTraversalGate (5 tests) | Full MC/DC |
 | D12: LogoLocalPathGate | statuspage/config.py | containment / is_file / size>0 | Test_D12_LogoLocalPathGate (5 tests) | Full MC/DC |
 | D13: LogoDualModeGate | scripts/install_logo.sh | `LOGO_DARK or LOGO_LIGHT` | Test_D13_LogoDualModeGate (3 tests) | Full MC/DC |
-| D_hc12: HealthchecksEnabledSwitch | statuspage/_healthcheck_impl.py L742 (worker loop) | `isinstance(sec, dict) and not sec.get("healthchecks_enabled", True)` | Test_Dhc12_HealthchecksEnabledSwitch (3 tests) | Full MC/DC |
-| D_hc13: MultiCheckAggregate | statuspage/_healthcheck_impl.py L606 (`aggregate_service_status`) | `known` gate + max over `_STATUS_RANK` (red > degraded > green) | Test_Dhc13_MultiCheckAggregate (5 tests) | Full MC/DC |
-| D_mx1: ErrorClassChain | statuspage/_healthcheck_impl.py L578 | `ok` / `detail.error_class or (classify_http(code) if code is not None else "") or "probe_error"` | Test_Dmx1_ErrorClassChain (4 tests) | Full MC/DC |
+| D_hc1: HealthResultGate | _healthcheck_impl.py L582 | `code is not None and code in healthy_codes` | Test_Dhc1_HealthResultGate (4 tests) | Full MC/DC |
+| D_hc2: UrlSanitisation | _healthcheck_impl.py L272 | `not url or not isinstance(url, str) or not url.strip()` | Test_Dhc2_UrlSanitisation (5 tests) | Full MC/DC |
+| D_hc3: TypeAutoDetection | _healthcheck_impl.py L204 | soap→tcp→ping→curl inference chain | Test_Dhc3_TypeAutoDetection (6 tests) | Full MC/DC |
+| D_hc5: TcpValidation | _healthcheck_impl.py L263 | host type + `_safe_host` + port range | Test_Dhc5_TcpValidation (8 tests) | Full MC/DC |
+| D_hc7: SoapResultGate | _healthcheck_impl.py L389 | `code in healthy_codes and expected in body` | Test_Dhc7_SoapResultGate (4 tests) | Full MC/DC |
+| D_hc12: HealthchecksEnabledSwitch | statuspage/_healthcheck_impl.py L827 (worker loop) | `isinstance(sec, dict) and not sec.get("healthchecks_enabled", True)` | Test_Dhc12_HealthchecksEnabledSwitch (3 tests) | Full MC/DC |
+| D_hc13: MultiCheckAggregate | statuspage/_healthcheck_impl.py L627 (`aggregate_service_status`) | `known` gate + max over `_STATUS_RANK` (red > degraded > green) | Test_Dhc13_MultiCheckAggregate (5 tests) | Full MC/DC |
+| D_hc14: TypeChangePortGate | statuspage/routes.py L591 (`_apply_healthchecks_update`) | `new_type == "tcp" and hc_config.get("port") is None` | Test_Dhc14_TypeChangePortGate (3 tests) | Full MC/DC |
+| D_idle1: SessionIdleGate | statuspage/auth.py L317 (`enforce_session_idle_expiry`) | `session.get("admin") and last is not None` | Test_D_idle1_SessionIdleGate (4 tests) | Full MC/DC |
+| D_mx1: ErrorClassChain | statuspage/_healthcheck_impl.py L600 | `ok` / `detail.error_class or (classify_http(code) if code is not None else "") or "probe_error"` | Test_Dmx1_ErrorClassChain (4 tests) | Full MC/DC |
 | D_mx2: PercentileBoundary | statuspage/metrics.py (`percentile`) | empty / `q <= 0` / `q >= 1` / rank clamp | Test_Dmx2_PercentileGate (5 tests) | Full MC/DC |
 | D_mx3: MetricsSelection | statuspage/metrics.py (`golden_signals`) | `started_at >= cutoff` AND optional `check_name = ?` | Test_Dmx3_SelectionGate (4 tests) | Full MC/DC |
 | D_mx4: MetricsTokenGate | statuspage/routes.py (`metrics_prometheus`) | `not expected` (404) / `not compare_digest` (403) | Test_Dmx4_TokenGate (4 tests) | Full MC/DC |
@@ -50,11 +48,21 @@ Prove that every guard condition in compound boolean expressions **independently
 | D_nt1: NotifyFanout | statuspage/notify.py (`enqueue_status_change`) | `old != new` + (webhook.enabled ∧ url) + (email.enabled ∧ relay.host ∧ recipients) | Test_Dnt1_EnqueueFanout (8 tests) | Full MC/DC |
 | D_nt2: WebhookUrlGate | statuspage/notify.py (`normalize_webhook_url`) | `not url` / scheme ∉ {http,https} / `not netloc` | Test_Dnt2_WebhookUrlGate (4 tests) | Full MC/DC |
 | D_nt3: RecipientFilter | statuspage/notify.py (`normalize_recipients`) | blank → skip / `not EMAIL_RE` → raise / duplicate (ci) → drop | Test_Dnt3_RecipientFilter (4 tests) | Full MC/DC |
-| D_nt4: RelayGate | statuspage/notify.py (`normalize_relay`) | security ∈ modes / 1≤port≤65535 / from valid / host⇒from | Test_Dnt4_RelayGate (5 tests) | Full MC/DC |
+| D_nt4: RelayGate | statuspage/notify.py (`normalize_relay`) | security ∈ modes / 1≤port≤65535 / from valid / host⇒from | Test_Dnt4_RelayGate (7 tests) | Full MC/DC |
 | D_nt5: FlushDispatch | statuspage/notify.py (`flush`) | channel routing + per-channel enabled + `attempts < max` | Test_Dnt5_FlushDispatch (6 tests) | Full MC/DC |
 | D_nt6: EmailPrereqGate | statuspage/notify.py (`send_email`) | `not host` / `not recipients` / `not from_addr` | Test_Dnt6_EmailPrereqGate (3 tests) | Full MC/DC |
+| D_seed1: SeedItemFilter | statuspage/db.py L153 (`compute_seed_items`) | `isinstance(n, str) and n.strip()` | Test_D_seed1_SeedItemFilter (4 tests) | Full MC/DC |
 
-**Total: structural + healthcheck + notify + metrics gates — 35 compound decisions, 100% decision coverage, all conditions MC/DC-proven (53 tests in test_healthcheck_mc_dc.py alone; D1–D7 in test_mc_dc.py / test_structural.py; D_nt* in test_notify_mc_dc.py; D_mx* in test_metrics_mc_dc.py).**
+**Total: 30 decisions, every one with condition-level proofs (counts are the
+tests pytest collects per decision class, measured 2026-12-31).
+`test_healthcheck_mc_dc.py` holds 40 tests (38 decision tests + 2 worker-lock
+tests). D3, D6–D13, D_idle1 and D_seed1 live in `test_mc_dc.py`; D_hc* in
+`test_healthcheck_mc_dc.py`; D_nt* in `test_notify_mc_dc.py`; D_mx* in
+`test_metrics_mc_dc.py`. Retired 2026-12-31: D1, D2, D4, D5 — their expressions
+were deleted with the YAML runtime-state code; the behaviour they covered is
+pinned by `TestRestartPersistenceRegression` (`test_mc_dc.py`) and
+`TestReorderPersistenceRegression` / `TestSetNotesPersistenceRegression`
+(`test_structural.py`).**
 
 > D_mx1 is the reason this suite exists: writing the truth table exposed that
 > `classify_http(None)` returns `"no_response"` (truthy), so the `"probe_error"`
@@ -83,7 +91,7 @@ Note: the module enables the (default-off) history feature via the `_history_on`
 
 ### Healthcheck — `tests/test_healthcheck.py` + `tests/test_healthcheck_mc_dc.py`
 
-**test_healthcheck.py (102 tests):**
+**test_healthcheck.py (101 tests):**
 - URL scheme validation (http/https only)
 - Host/IP validation for ping (rejects options, command injection)
 - Config parsing: defaults, custom intervals, healthy_codes, SOAP auto-detection
@@ -92,13 +100,15 @@ Note: the module enables the (default-off) history feature via the `_history_on`
 - Worker thread: no-op when unconfigured, _set_health_status DB mutations
 - **Exception paths (17 tests):** TimeoutExpired, FileNotFoundError, OSError for ping/curl/soap; empty stdout, no newline, non-digit status codes, out-of-range codes, non-whitelisted codes, expected_string missing/found
 
-**test_healthcheck_mc_dc.py (32 tests):**
+**test_healthcheck_mc_dc.py (40 tests):**
 - MC/DC for D_hc1 (health result gate) — 4 tests
 - MC/DC for D_hc2 (URL sanitisation) — 5 tests
 - MC/DC for D_hc3 (type auto-detection chain) — 6 tests
 - MC/DC for D_hc5 (TCP host/port validation) — 8 tests
 - MC/DC for D_hc7 (SOAP result gate) — 4 tests
 - MC/DC for D_hc12 (healthchecks_enabled worker-pause switch) — 3 tests
+- MC/DC for D_hc13 (multi-check worst-of aggregation) — 5 tests
+- MC/DC for D_hc14 (tcp type change requires a port) — 3 tests
 - Worker file lock tests (fcntl) — 2 tests
 
 ### Smoke — `tests/test_health.sh`
@@ -220,8 +230,8 @@ cd ~/Developer/status-my-page
 
 # Specific test categories
 .venv/bin/pytest tests/test_input_filter.py -v              # Input sanitization (100%)
-.venv/bin/pytest tests/test_mc_dc.py -v                      # MC/DC structural proofs (D1-D7)
-.venv/bin/pytest tests/test_structural.py -v                 # Additional MC/DC (D4, D5)
+.venv/bin/pytest tests/test_mc_dc.py -v                      # MC/DC structural proofs (D3, D6-D13, D_idle1, D_seed1)
+.venv/bin/pytest tests/test_structural.py -v                 # Reorder / set-notes persistence regressions
 .venv/bin/pytest tests/test_healthcheck.py -v                # Healthcheck functional + exception paths
 .venv/bin/pytest tests/test_healthcheck_mc_dc.py -v          # Healthcheck MC/DC + worker lock
 .venv/bin/pytest tests/test_slack.py -v                      # Slack outbox, digest, flush
@@ -243,8 +253,8 @@ cd ~/Developer/status-my-page
 ### Individual Test Class
 
 ```bash
-# Only run D5 SetNotesGuard MC/DC proofs
-pytest tests/test_structural.py::Test_D5_SetNotesGuard -v
+# Only run the D_idle1 session-idle MC/DC proofs
+pytest tests/test_mc_dc.py::Test_D_idle1_SessionIdleGate -v
 
 # Only the security gate on /api/delete
 pytest tests/test_mc_dc.py::Test_D3_SecurityGuard::test_C1_not_admin__delete -v
@@ -272,7 +282,7 @@ Each structural test class targets **one compound decision** in `statuspage/*` (
 2. **Individual Failure**: Flip exactly one condition to the opposite truth value while holding other constants at values that would allow the guard to pass — if the guard now blocks/skips, that condition is proven independent
 3. **Independence**: If the flip alone changes the outcome (from proceed to skip or vice versa), that condition is independently proven
 
-### Fixture Isolation
+### Fixture Scope
 
 All structural tests use the `A` fixture (session-scoped) which sets up:
 
@@ -282,11 +292,15 @@ All structural tests use the `A` fixture (session-scoped) which sets up:
 - Environment variable `STATUS_ADMIN_PASS_HASH=scrypt$...` for "testpass"
 - Flask app with patched paths (CONFIG_PATH, DB_PATH, etc.)
 
-The fixture ensures no state leaks between test classes. Tests within a class share the same temp DB.
+The fixture is **shared across the whole session**, so state does leak between
+classes: a delete test removes seeded rows and shifts `AUTOINCREMENT` ids. Tests
+must resolve ids at runtime and create any row they depend on (see the autouse
+`_ensure_seed_items` fixture in `tests/test_structural.py`) rather than
+hardcoding ids or assuming a seeded row survived an earlier file.
 
 ### Security Gate Testing Strategy (D3)
 
-D3 is the most critical guard because it protects all mutation endpoints. It uses a **combinatorial approach** across 4 endpoints:
+D3 is the most critical guard because it protects all mutation endpoints. It uses a **combinatorial approach** across 5 endpoints:
 
 For each endpoint (`/api/toggle`, `/api/add`, `/api/delete`, `/api/reorder`, `/api/healthcheck/run`):
 1. Baseline test: Admin + Valid CSRF + Under Rate Limit expects `200`
@@ -294,7 +308,7 @@ For each endpoint (`/api/toggle`, `/api/add`, `/api/delete`, `/api/reorder`, `/a
 3. C2 failure: Invalid CSRF token expects `403`
 4. C3 failure: Over rate limit (pre-seeded `_mutation_rates`) expects `403`
 
-**Total D3 tests: 15** (1 baseline + 12 conditional failures across 5 endpoints)
+**Total D3 tests: 16** (1 baseline + 15 conditional failures across 5 endpoints)
 
 The key insight is that **any bypass of ANY gate grants unauthenticated write access**, so the proof must show all three gates independently block even when the other two pass.
 
@@ -311,7 +325,11 @@ pytest (client) --HTTP--> Running Flask server --SQLite--> status.db
        `-- assert response      `-- returns JSON             `-- returns row data
 ```
 
-The functional tests require a running server because they use `requests.get` and `requests.post` against live HTTP endpoints, not the in-process Flask test client. This ensures CORS headers, cookie handling, and the full request pipeline are exercised.
+The pytest tests drive the Flask app **in-process** through the `client` / `admin`
+fixtures (Flask's `test_client` over the session temp DB), so no running server is
+needed for the suite. `tests/test_history.py` also has a standalone `__main__` mode
+that repeats its checks against a live server, and `scripts/system_test_walk.py` is
+the full 33-case live HTTP walker (see `docs/functional-system-test-plan.md`).
 
 ### Test Data Lifecycle
 
@@ -364,8 +382,9 @@ without a live network.
 
 ### MC/DC Tests (`test_healthcheck_mc_dc.py`)
 
-- **D_hc1** (L222): `code is not None and code in healthy_codes and body_ok` — 3 tests (baseline, C1=F, C2=F)
-- **D_hc2** (L124): `not url or not isinstance(url, str) or not url.strip()` — 5 tests (C1, C2, C3 each independently, baseline)
+- **D_hc1** (L582): `code is not None and code in healthy_codes and body_ok` — 4 tests (baseline, C1=F, C2=F, plus a custom whitelisted code)
+- **D_hc2** (L272): `not url or not isinstance(url, str) or not url.strip()` — 5 tests (C1, C2, C3 each independently, baseline)
+- **D_hc3** (L204), **D_hc5** (L263), **D_hc7** (L389), **D_hc12** (L827), **D_hc13** (L627), **D_hc14** (routes.py L591) — the remaining healthcheck decision classes in the table above
 - **Worker Lock**: fcntl-based file lock proves single-worker guarantee across gunicorn processes
 
 ---
@@ -380,30 +399,35 @@ python -m pytest tests/ -v
 
 The structural suite is deliberately **brittle** because it should fail if a guard's logic changes — the condition truth table will no longer match expected outputs. This is intentional: any regression in security guards or restoration logic must surface as a test failure.
 
-**Test suite size: 746 tests** (measured 2026-12-20, Python 3.14.4). Per-module
+**Test suite size: 808 tests** (measured 2026-12-31, Python 3.14.4). Per-module
 coverage below was measured the same day with `pytest-cov` over source only
 (`--cov=app --cov=constants --cov=input_filter --cov=healthcheck --cov=statuspage`);
 total statement coverage is **89%**:
 
-| Module | Coverage (2026-12-20) |
+| Module | Coverage (2026-12-31) |
 |--------|----------|
 | `input_filter.py` | 100% |
+| `constants.py` | 100% |
 | `healthcheck.py` | 100% |
 | `statuspage/metrics.py` | 99% |
 | `statuspage/services.py` | 99% |
-| `statuspage/logging_setup.py` | 98% |
+| `statuspage/errors.py` | 96% |
 | `statuspage/slack.py` | 94% |
-| `statuspage/auth.py` | 91% |
-| `statuspage/routes.py` | 90% |
+| `statuspage/auth.py` | 92% |
+| `statuspage/routes.py` | 93% |
 | `statuspage/routes_static.py` | 88% |
 | `statuspage/db.py` | 88% |
 | `statuspage/_healthcheck_impl.py` | 87% |
-| `statuspage/config.py` | 85% |
+| `statuspage/logging_setup.py` | 85% |
 | `statuspage/notify.py` | 85% |
+| `statuspage/config.py` | 83% |
+| `app.py` | 70% |
 | `statuspage/healthcheck.py` | 67% |
 
-`app.py` is not listed: it is a composition root exercised indirectly, and its
-factory path is covered by the functional suite rather than unit tests.
+`app.py` (70%) is a composition root: the uncovered lines are the dotenv /
+secret-key branches, the fresh-DB init failure path, the background-start
+switches and the `__main__` block; its factory path is covered by the
+functional and live suites rather than unit tests.
 
 `statuspage/notify.py`'s uncovered lines are almost all transport error
 branches (SMTP auth rejection, `URLError` variants) that require a
@@ -442,4 +466,4 @@ under D_nt1–D_nt6.
 
 ---
 
-*Document version: 2.4 | Last updated: 2026-08-27 | Author: Simar Sahni*
+*Document version: 2.5 | Last updated: 2026-12-31 | Author: Simar Sahni*

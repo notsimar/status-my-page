@@ -16,6 +16,8 @@
 - **Auto-Archival & Backups**: Pre-reset JSON snapshots (`archives/`) on restart, and atomic backup rotation (`.bak1`–`.bak5`) for `config.yaml` healthcheck edits
 - **Input Sanitization**: Every user-supplied field is validated through a dedicated filter layer — blocks XSS payloads, SQL injection patterns, path traversal, shell metacharacters, and fuzzing attacks
 - **Slack Notifications**: Optional integration queues every status change (manual toggles + healthcheck flips) into a persistent outbox and posts one digest message to a Slack channel when the admin logs out — survives restarts, retries failed deliveries
+- **Webhook & Email Alerts**: Every status change also delivers per-change — a generic HMAC-signed webhook (`X-SMP-Signature: sha256=<hex>`) and email through a user-configured SMTP relay — via a durable `notification_outbox` that retries failed deliveries; configured in the admin "Webhook & Email Alerts" panel or under `notifications:` in config.yaml (secrets write-only)
+- **Per-Check SRE Metrics**: Every probe attempt records golden-signal samples (latency, traffic, classified error class, saturation); `GET /api/metrics` returns them as admin JSON (`?window=<minutes>`, `?check=<name>`) and `GET /metrics` exports Prometheus text behind a bearer token (`STATUS_METRICS_TOKEN`; `404` when unset)
 - **Structured Request Logging**: `access.log` captures every request with client IP (X-Forwarded-For aware), browser/OS summary, method, path, status, duration and request id; `app.log` records security events (login ok/failed/rate-limited with IP + User-Agent) **and every unhandled exception with its traceback and request id** — so a 500 is diagnosable from the file, not just from gunicorn's stderr. Both rotate at 5 MB × 3 backups (`STATUS_LOG_MAX_BYTES` / `STATUS_LOG_BACKUPS`), safe with more than one gunicorn worker, and every response carries an `X-Request-ID` you can quote to find the matching log line
 - **Logo Installer**: `scripts/install_logo.sh` drops customer logos into `static/logos/` and wires `config.yaml` — single file or dark/light variants
 - **Release Builder**: `scripts/build_release.sh` packages exactly the git-tracked files into a clean `dist/status-my-page-<version>.tar.gz` ready for `tar + ./install.sh` deployment
@@ -426,6 +428,8 @@ healthchecks:
 | `STATUS_SECURE_COOKIES=1`| Set the `Secure` flag on session cookies (HTTPS deployments) | No | — |
 | `STATUS_DISABLE_HEALTHCHECKS=1` | Don't start the healthcheck worker (dev/testing) | No | — |
 | `STATUS_SLACK_WEBHOOK_URL` | Slack webhook fallback if unset in config.yaml   | No       | `https://hooks.slack.com/...` |
+| `STATUS_METRICS_TOKEN`   | Bearer token for the Prometheus `GET /metrics` endpoint (unset = endpoint 404) | No | a long random string |
+| `STATUS_DISABLE_NOTIFICATIONS=1` | Don't start the webhook/email outbox drainer (dev/testing) | No | — |
 
 > Note the difference between `STATUS_DISABLE_HEALTHCHECKS` (kills the worker
 > process entirely — dev/testing) and `settings.healthchecks_enabled` in
@@ -442,6 +446,7 @@ healthchecks:
 | [docs/deployment-guide.md](docs/deployment-guide.md) | install.sh, manual systemd, Docker, reverse proxies, SSL, monitoring |
 | [docs/scripts-and-maintenance.md](docs/scripts-and-maintenance.md) | Every shell script: purpose, execution flow, safety features |
 | [docs/testing.md](docs/testing.md) | Test suite layout, running tests, MC/DC decision coverage |
+| [docs/functional-system-test-plan.md](docs/functional-system-test-plan.md) | Executable functional system-test specification (32 requirements, 33 cases, traceability matrix) |
 | [README_MCDC.md](README_MCDC.md) | Structural-testing strategy (MC/DC proof tables) |
 
 **Generate a hash:**

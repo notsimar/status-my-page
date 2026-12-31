@@ -1,5 +1,11 @@
 # Code Walkthrough — Hardening Pass (ea92476..100fefa)
 
+> **Superseded (historical).** This walkthrough covers commits `ea92476..100fefa`
+> as of 2026-08-21 and is kept for the record. Several things it describes have
+> since changed or been removed — notably RSS support and the `rss` probe type
+> (removed in `5886ffe`). For current behaviour see `docs/architecture.md`,
+> `docs/api-reference.md` and `docs/testing.md`.
+
 **Scope:** 4 commits — `df32360` (origin: XSS fix, secret-key persistence, config locking), `b288d6e` (local wip: CSRF dedup, rate-limit persistence, input-filter retiering, install/start rework), `51847e7` (merge), `100fefa` (review fixes).
 ~850 insertions across 30 files. Theme: **security hardening + multi-worker correctness.**
 

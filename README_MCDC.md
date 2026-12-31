@@ -1,5 +1,11 @@
 # Structural Testing Documentation: MC/DC Coverage
 
+> **Status: historical overview.** The authoritative, kept-current decision table
+> is in [`docs/testing.md`](docs/testing.md) — 30 decision classes as of
+> 2026-12-31, each with condition-level proofs. This document's summary table
+> and counts predate the notify / metrics / healthcheck-aggregation work and
+> are not maintained.
+
 This document outlines the **Modified Condition/Decision Coverage (MC/DC)** strategy applied to `status-my-page`. 
 
 ## Overview
