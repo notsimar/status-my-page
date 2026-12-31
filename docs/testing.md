@@ -421,7 +421,7 @@ python -m pytest tests/ -v
 
 The structural suite is deliberately **brittle** because it should fail if a guard's logic changes — the condition truth table will no longer match expected outputs. This is intentional: any regression in security guards or restoration logic must surface as a test failure.
 
-**Test suite size: 944 tests** (measured 2026-12-31, Python 3.14.4). Per-module
+**Test suite size: 945 tests** (measured 2026-12-31, Python 3.14.4). Per-module
 coverage below was measured the same day with `pytest-cov` over source only
 (`--cov=app --cov=constants --cov=input_filter --cov=healthcheck --cov=statuspage`);
 total statement coverage is **85%**:

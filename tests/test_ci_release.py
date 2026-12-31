@@ -31,6 +31,19 @@ class TestCiWorkflow:
         text = WORKFLOW.read_text()
         assert "SMP_SKIP_SYNC" in text
 
+    def test_gate_supplies_import_env_for_fresh_checkout(self):
+        """Import checks must not depend on a developer's untracked .env.
+
+        CI checks out a fresh tree with no .env; app.py refuses to import
+        without STATUS_ADMIN_PASS_HASH, so A2/C1/C2 need the gate's own
+        throwaway values. They must be per-command, not exported, because the
+        pytest suite only sets its "testpass" hash when the variable is absent.
+        """
+        text = (REPO / "scripts" / "validate.sh").read_text()
+        assert "E2E_HASH=$(" in text
+        assert text.count('STATUS_ADMIN_PASS_HASH="$E2E_HASH"') >= 3
+        assert 'export STATUS_ADMIN_PASS_HASH' not in text
+
 
 class TestBuildReleaseRequiresTag:
     def _repo(self, tmp_path: Path) -> Path:

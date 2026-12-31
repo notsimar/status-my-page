@@ -74,6 +74,15 @@ if [ ${#MISSING[@]} -gt 0 ]; then
   exit 2
 fi
 
+# Import-time checks (A2, C1, C2) load app.py, which calls init_admin_auth()
+# and refuses to import without STATUS_ADMIN_PASS_HASH. CI runs on a fresh
+# checkout with no .env, so those checks pass their own throwaway hash and
+# signing key (the same values the live phase uses) instead of relying on a
+# developer's local .env. Don't export them globally: the pytest suite sets
+# its own hash for "testpass" only when the variable is absent.
+E2E_HASH=$("$PY" -c "from werkzeug.security import generate_password_hash as g; print(g('e2epass'))")
+E2E_SECRET="validate-secret-0123456789"
+
 # Optional tools degrade gracefully, but the report says so instead of quietly
 # skipping the check (a silent skip reads as a pass in a summary table).
 OPT_NOTE=""
@@ -94,7 +103,7 @@ else
   no "A1 py_compile" "compile errors"
 fi
 
-if "$PY" -c "
+if STATUS_ADMIN_PASS_HASH="$E2E_HASH" STATUS_SECRET_KEY="$E2E_SECRET" "$PY" -c "
 import importlib
 mods = ['app','constants','input_filter','healthcheck','statuspage.config','statuspage.db',
         'statuspage.auth','statuspage.routes_public','statuspage.routes_admin',
@@ -163,14 +172,15 @@ if [ -n "$COV" ]; then ok "B3 coverage" "total $COV"; else no "B3 coverage" "cou
 
 # ── C. Contracts ─────────────────────────────────────────────────
 echo "[C] contracts" >&2
-RULES=$("$PY" -c "import app;print(len(list(app.app.url_map.iter_rules())))" 2>/dev/null)
+RULES=$(STATUS_ADMIN_PASS_HASH="$E2E_HASH" STATUS_SECRET_KEY="$E2E_SECRET" \
+        "$PY" -c "import app;print(len(list(app.app.url_map.iter_rules())))" 2>/dev/null)
 if [ "$RULES" = "56" ]; then
   ok "C1 url_map" "56 rules (matches documented contract)"
 else
   no "C1 url_map" "got ${RULES:-error}, expected 56"
 fi
 
-if "$PY" -c "
+if STATUS_ADMIN_PASS_HASH="$E2E_HASH" STATUS_SECRET_KEY="$E2E_SECRET" "$PY" -c "
 import app
 eps = {r.endpoint for r in app.app.url_map.iter_rules()}
 need = {'status_page','api_toggle','api_export_static','api_metrics','metrics_prometheus',
@@ -282,7 +292,7 @@ settings: {healthchecks_enabled: true, history_enabled: false}
 slack: {enabled: false}
 YAML
 
-HASH=$("$PY" -c "from werkzeug.security import generate_password_hash as g; print(g('e2epass'))")
+HASH="$E2E_HASH"
 # One token for both sides: exported so the walker reads the same value the app
 # was started with (it falls back to its own default otherwise).
 METRICS_TOKEN="${SMP_METRICS_TOKEN:-val-token}"
@@ -304,7 +314,7 @@ fi
 # Python child alive, holding the port and serving a deleted directory.
 ( cd "$E" && exec "$PY" scripts/system_test_sink.py >/tmp/val_sink.log 2>&1 ) & SINK_PID=$!
 sleep 2
-( cd "$E" && STATUS_ADMIN_PASS_HASH="$HASH" STATUS_SECRET_KEY="validate-secret-0123456789" \
+( cd "$E" && STATUS_ADMIN_PASS_HASH="$HASH" STATUS_SECRET_KEY="$E2E_SECRET" \
     STATUS_METRICS_TOKEN="$METRICS_TOKEN" exec "$PY" app.py >/tmp/val_app.log 2>&1 ) & APP_PID=$!
 
 ready=0
@@ -334,7 +344,7 @@ except Exception:
 ")
 kill "$APP_PID" 2>/dev/null; wait "$APP_PID" 2>/dev/null; APP_PID=""
 sleep 1
-( cd "$E" && STATUS_ADMIN_PASS_HASH="$HASH" STATUS_SECRET_KEY="validate-secret-0123456789" \
+( cd "$E" && STATUS_ADMIN_PASS_HASH="$HASH" STATUS_SECRET_KEY="$E2E_SECRET" \
     STATUS_METRICS_TOKEN="$METRICS_TOKEN" exec "$PY" app.py >/tmp/val_app2.log 2>&1 ) & APP_PID=$!
 for _ in $(seq 1 30); do
   if curl -s -o /dev/null --max-time 1 "http://127.0.0.1:$PORT/"; then break; fi

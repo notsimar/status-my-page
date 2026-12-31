@@ -6,7 +6,13 @@ HEAD.
 
 ## [Unreleased]
 
-_None._
+### Fixed
+- CI: `scripts/validate.sh` now supplies a throwaway `STATUS_ADMIN_PASS_HASH`
+  and `STATUS_SECRET_KEY` to its import-time checks (A2, C1, C2). On a fresh
+  checkout with no `.env` — as in GitHub Actions — `import app` raised
+  "STATUS_ADMIN_PASS_HASH must be set" and made all three fail. The values are
+  per-command, not exported, so the pytest suite keeps setting its own hash.
+  Pinned by `test_ci_release.py::TestCiWorkflow::test_gate_supplies_import_env_for_fresh_checkout`.
 
 ## [1.5.0] - 2026-12-31
 

@@ -468,7 +468,7 @@ healthchecks:
 | [docs/deployment-guide.md](docs/deployment-guide.md) | install.sh, manual systemd, Docker, reverse proxies, SSL, monitoring |
 | [docs/scripts-and-maintenance.md](docs/scripts-and-maintenance.md) | Every shell script: purpose, execution flow, safety features |
 | [docs/testing.md](docs/testing.md) | Test suite layout, running tests, MC/DC decision coverage |
-| [docs/functional-system-test-plan.md](docs/functional-system-test-plan.md) | Executable functional system-test specification (32 requirements, 33 cases, traceability matrix; 944-test suite baseline) |
+| [docs/functional-system-test-plan.md](docs/functional-system-test-plan.md) | Executable functional system-test specification (32 requirements, 33 cases, traceability matrix; 945-test suite baseline) |
 | [CHANGELOG.md](CHANGELOG.md) | Release history and unreleased changes |
 | [ROADMAP.md](ROADMAP.md) | Product roadmap: Phase 0–3 plan of record |
 | [README_MCDC.md](README_MCDC.md) | Structural-testing strategy (MC/DC proof tables) |
