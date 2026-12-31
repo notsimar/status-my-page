@@ -33,14 +33,16 @@
 ## 2. One-Command Installation (Recommended)
 
 The `install.sh` wizard handles everything. **It can run as root or as a
-normal user** — behavior adapts to how you invoke it, and the service always
-runs as the **invoking user**:
+normal user** — behavior adapts to how you invoke it:
 
-- **Root (`sudo ./install.sh`)** — deploys to the install path owned by root
-  and installs a hardened systemd `status-page.service` (NoNewPrivileges /
-  ProtectSystem / PrivateTmp) running as that user.
+- **Root (`sudo ./install.sh`)** — deploys to `/opt/status-page` (default)
+  and installs a hardened systemd `status-page.service`
+  (NoNewPrivileges / ProtectSystem / ProtectHome / PrivateTmp) running as a
+  dedicated **`statuspage`** system user, which is created if missing (never
+  root, and no longer under `/root` where `ProtectHome=true` hides it).
 - **Non-root (`./install.sh`)** — installs into the invoking user's space
-  and finishes with "start with `./start.sh`" (no systemd).
+  (`$HOME/.local/share/status-page`) and finishes with "start with
+  `./start.sh`" (no systemd).
 
 > **Prerequisites are installed by you, not by the wizard:** `python3` (3.9+)
 > and `python3-venv` must already exist (the script fails fast with install
@@ -62,7 +64,7 @@ runs as the **invoking user**:
 git clone https://github.com/notsimar/status-my-page.git ~/status-my-page
 cd ~/status-my-page
 
-# Root (systemd-managed, runs as root):
+# Root (systemd-managed, dedicated `statuspage` user, /opt/status-page):
 sudo ./install.sh
 
 # OR non-root (user-managed, start with ./start.sh):
@@ -94,7 +96,7 @@ sudo ./install.sh /srv/status-dashboard
 | `--admin-pass PASS` | `SP_ADMIN_PASS` | prompted | Admin password (min 8 chars recommended) |
 | `--port N` | `STATUS_PORT` | `8920` | Listen port (1–65535) |
 | `--host ADDR` | `STATUS_BIND` | `0.0.0.0` | Bind address |
-| `--workers N` | — | `2` | Gunicorn worker count |
+| `--workers N` | — | `1` | Gunicorn worker count (threads handle concurrency) |
 | `--force-env` | `SP_INSTALL_OVERRIDE_ENV=1` | off | Overwrite existing `.env.local` even on upgrade |
 
 ### What the Wizard Does
@@ -102,10 +104,10 @@ sudo ./install.sh /srv/status-dashboard
 1. **Preflight** — confirms `python3` (3.9+) is present and normalizes the
    install path. Non-root: explicitly skips system packages / systemd.
 2. **Deploy files** — copies the app to `<install_path>/` (default
-   `~/.local/share/status-page`; any absolute path may be passed; creates
-   `instance/`, `logs/`, `archives/`, `static/logos/`). An existing
-   `config.yaml` is never overwritten: the default config is copied only when
-   the install has none.
+   `/opt/status-page` in root mode, `~/.local/share/status-page` otherwise;
+   any absolute path may be passed; creates `instance/`, `logs/`, `archives/`,
+   `static/logos/`). An existing `config.yaml` is never overwritten: the
+   default config is copied only when the install has none.
 3. **Python venv** — creates `.venv` and installs `requirements.txt`
    (`flask`, `gunicorn`, `pyyaml`, `python-dotenv`) from PyPI or the bundled
    `vendor/` wheels.
@@ -116,9 +118,11 @@ sudo ./install.sh /srv/status-dashboard
    to `<install_path>/.env.local` (mode `0600`) — never `/etc/status-page`.
 5. **DB seed** — runs `init_db()`; takes an archive snapshot of any existing
    DB first so previous admin changes survive.
-6. **Systemd (root only)** — writes a hardened `status-page.service`
-   (gunicorn, `EnvironmentFile=<install_path>/.env.local`, `User=<invoking
-   user>`) and enables + starts it. Non-root: skips systemd.
+6. **Systemd (root only)** — creates the `statuspage` system user if missing,
+   writes a hardened `status-page.service` (gunicorn,
+   `EnvironmentFile=<install_path>/.env.local`, `User=statuspage`,
+   `Group=statuspage`) owning the install tree, and enables + starts it in
+   `/opt/status-page`. Non-root: skips systemd.
 7. **Verification** — in root mode, waits ~2s and curls
    `http://127.0.0.1:<port>/` and reports. In non-root mode, prints the
    `./start.sh` command.
@@ -224,7 +228,8 @@ Group=statuspage
 WorkingDirectory=/opt/status-my-page/.app
 ExecStart=/opt/status-my-page/.app/.venv/bin/gunicorn \
     --bind 0.0.0.0:8920 \
-    --workers 2 \
+    --workers 1 \
+    --threads 4 \
     --timeout 30 \
     --access-logfile /opt/status-my-page/.app/logs/access.log \
     --error-logfile /opt/status-my-page/.app/logs/error.log \
@@ -285,17 +290,28 @@ server {
 ```
 
 > **Important — proxy trust:** the app ignores `X-Forwarded-For` unless
-> `STATUS_TRUST_PROXY=1` is set in `/etc/status-page/env`. With this nginx
-> config in front, add it so access logs and login rate-limiting see real
-> client IPs instead of `127.0.0.1`:
+> `STATUS_TRUST_PROXY` is set in `/etc/status-page/env`. Set it to the
+> **address (or CIDR list) of your reverse proxy** — e.g. `127.0.0.1` when
+> nginx runs on the same host, or the Docker bridge gateway when it does not:
 >
 > ```bash
-> echo 'STATUS_TRUST_PROXY=1' | sudo tee -a /etc/status-page/env
+> # one proxy: its direct peer address; or a comma-separated list / CIDRs
+> echo 'STATUS_TRUST_PROXY=127.0.0.1' | sudo tee -a /etc/status-page/env
 > sudo systemctl restart status-page
 > ```
 >
-> Only enable it when a trusted proxy always sets the header; on a directly
-> exposed server, leaving it off prevents clients from spoofing IPs.
+> With a trusted-proxy list the app walks the `X-Forwarded-For` chain
+> right-to-left, skipping trusted proxy hops, so it sees each real client's IP
+> for **access logs and login/mutation rate-limit keying** — one person's bad
+> logins no longer lock out everyone behind the proxy, and the appending
+> `$proxy_add_x_forwarded_for` header above cannot be spoofed with a
+> client-supplied leftmost entry. Requests arriving directly from an untrusted
+> peer ignore the header entirely.
+>
+> `STATUS_TRUST_PROXY=1` is a legacy shorthand meaning "trust any peer, take
+> the leftmost entry"; use it only when the proxy overwrites (not appends to)
+> the header. On a directly exposed server, leave it unset so clients cannot
+> spoof IPs.
 
 # Redirect HTTP → HTTPS automatically
 server {
@@ -351,6 +367,7 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt python-dotenv
 
 COPY --chown=statuspage:statuspage . .
+RUN chmod +x scripts/docker-entrypoint.sh
 
 RUN mkdir -p instance logs archives && \
     chown -R statuspage:statuspage /app
@@ -359,9 +376,12 @@ USER statuspage
 EXPOSE 8920
 
 ENV PYTHONUNBUFFERED=1 \
-    STATUS_PORT=8920
+    STATUS_PORT=8920 \
+    STATUS_CONFIG_PATH=/app/instance/config.yaml
 
-CMD ["gunicorn", "app:app", "--bind", "0.0.0.0:8920", "--workers", "2", "--threads", "4"]
+ENTRYPOINT ["/app/scripts/docker-entrypoint.sh"]
+
+CMD ["gunicorn", "app:app", "--bind", "0.0.0.0:8920", "--workers", "1", "--threads", "4"]
 ```
 
 Build and run:
@@ -377,6 +397,13 @@ docker run -d --name status-page \
 
 Notes:
 
+- **`config.yaml` lives in the `instance` volume.** The image sets
+  `STATUS_CONFIG_PATH=/app/instance/config.yaml` and its entrypoint copies the
+  baked default there on first run (mode 0600). Upgrading the image replaces
+  `/app` but keeps the volume, so healthchecks, alerts, settings and the admin
+  user survive container replacement. Mount `/app/instance` somewhere
+  persistent (as above); if you point `STATUS_CONFIG_PATH` at another path,
+  mount that path too.
 - Don't bother passing `STATUS_SECRET_KEY`: the app now persists its own
   key in `instance/.secret_key` (mode 0600, created once and shared by all
   gunicorn workers), so sessions survive restarts as long as the
@@ -412,8 +439,8 @@ echo | openssl s_client -connect status.yourdomain.com:443 -servername status.yo
 
 The app writes two structured, self-rotating logs under `logs/`:
 
-- `logs/access.log` — one line per request: client IP (X-Forwarded-For aware
-  with `STATUS_TRUST_PROXY`), browser/OS summary, method, path, status,
+- `logs/access.log` — one line per request: client IP (proxy-aware via
+  `STATUS_TRUST_PROXY`), browser/OS summary, method, path, status,
   duration, response size and request id.
 - `logs/app.log` — application and security events: login ok/failed/rate-limited
   (with client IP + User-Agent), Slack flush results, and the traceback of every
@@ -501,6 +528,22 @@ On every server restart, a JSON snapshot of the database state is saved to `arch
 # Keep last N snapshots instead
 ./cleanup.sh prune --keep 10
 ```
+
+### Backup and Restore
+
+The bundled script backs up the **database and `config.yaml` together** (both
+files mode `0600`) and restores both:
+
+```bash
+./scripts/backup.sh                 # create backup in backups/
+./scripts/backup.sh --list
+./scripts/backup.sh --restore status_<timestamp>.db   # stop the app first
+./scripts/backup.sh --prune 30
+```
+
+Each backup writes `backups/status_<timestamp>.db` (SQLite backup API,
+WAL-safe) and a paired `backups/config_<timestamp>.yaml`; `--restore`
+restores the DB and the matching config copy, and retention prunes both.
 
 ### Manual Backup Commands
 

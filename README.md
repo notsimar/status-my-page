@@ -163,12 +163,13 @@ cd ~/status-my-page
 
 # Run the install — root or normal user:
 #   • Requires python3 + python3-venv to be present (fail-fast with hints otherwise)
-#   • Runs as the invoking user (no separate system user is created)
-#   • Deploys files to $HOME/.local/share/status-page (default) — or any absolute path
+#   • Non-root: runs as the invoking user, deploys to $HOME/.local/share/status-page
+#   • Root: creates/uses a dedicated `statuspage` system user (never root),
+#     deploys to /opt/status-page, installs & starts status-page.service (systemd)
+#   • Any absolute path may be given as INSTALL_DIR
 #   • Creates Python venv + installs dependencies (PyPI or bundled vendor/ wheels)
 #   • Prompts for admin credentials (stored in <install_dir>/.env.local, mode 0600)
 #   • Seeds the SQLite database from config.yaml
-#   • Installs & enables a systemd service (status-page.service) — root mode only
 #   • Root mode: Gunicorn bound to 0.0.0.0:8920 under systemd
 #   • Non-root mode: tells you to start with ./start.sh
 sudo ./install.sh
@@ -246,7 +247,8 @@ Group=statuspage
 WorkingDirectory=/opt/status-page
 ExecStart=/opt/status-page/.venv/bin/gunicorn \
     --bind 0.0.0.0:8920 \
-    --workers 2 \
+    --workers 1 \
+    --threads 4 \
     --timeout 30 \
     app:app
 Restart=on-failure
@@ -423,8 +425,9 @@ healthchecks:
 | `STATUS_ADMIN_USER`      | Override admin username from config.yaml (`_base.admin.user`) | No | `john`             |
 | `STATUS_ADMIN_PASS_HASH` | Password hash (**required** for production)         | **Yes**  | `scrypt:32768:8:1$...$...` |
 | `STATUS_SECRET_KEY`      | Flask session signing key. If unset, one is auto-generated **persisted to `instance/.secret_key`** (mode 600) so multi-worker gunicorn deployments share one key and sessions survive restarts | No | Any random string |
+| `STATUS_CONFIG_PATH`     | Path to `config.yaml` (Docker sets `/app/instance/config.yaml`) | No | — |
 | `STATUS_NO_ARCHIVE=1`    | Skip DB archival on restart (dev/testing only)      | No       | —                  |
-| `STATUS_TRUST_PROXY=1`   | Trust `X-Forwarded-For` for client IP (enable ONLY behind a reverse proxy that overwrites the header) | No | — |
+| `STATUS_TRUST_PROXY`   | Trusted reverse-proxy IP/CIDR list for `X-Forwarded-For` (logs + rate limits; `1` = legacy trust-any) | No | — |
 | `STATUS_SECURE_COOKIES=1`| Set the `Secure` flag on session cookies (HTTPS deployments) | No | — |
 | `STATUS_DISABLE_HEALTHCHECKS=1` | Don't start the healthcheck worker (dev/testing) | No | — |
 | `STATUS_SLACK_WEBHOOK_URL` | Slack webhook fallback if unset in config.yaml   | No       | `https://hooks.slack.com/...` |

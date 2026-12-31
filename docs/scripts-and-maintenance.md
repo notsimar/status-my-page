@@ -22,14 +22,14 @@
 | `restart.sh` | stop.sh + 1 s grace period + start.sh | None (user) | Uses stop.sh + start.sh chain |
 | `clear_history.sh` | History timeline CLI over the admin API: `list`, `show <id>`, `clear <id>`, `clear-all` (destructive commands confirm unless `--yes`) | None (user) | Deletes `status_history` rows via `POST /api/history/<id>/clear` (no local file changes) |
 | `rebuild.sh` | Full dependency install + DB migration + server restart | sudo for system deps | Installs venv, runs migrations in app.py |
-| `install.sh` | One-command production deploy wizard (root: systemd + 0.0.0.0; non-root: deploy only) | Root or user | Installs to `$HOME/.local/share/status-page` (or given abs path), `.env.local` (0600), systemd unit in root mode |
+| `install.sh` | One-command production deploy wizard (root: systemd + 0.0.0.0 as `statuspage` user; non-root: deploy only) | Root or user | Installs to `/opt/status-page` (root) or `$HOME/.local/share/status-page` (non-root), or given abs path; `.env.local` (0600), systemd unit in root mode |
 | `cleanup.sh` | Archive management (list/show/prune/report) | None (user) | Reads/writes `archives/` JSON snapshots |
 | `change_password.sh` | Securely reset/update admin password hash in env | None (user) | Updates `.env.local` / `.env` (`STATUS_ADMIN_PASS_HASH`) |
-| `scripts/build_release.sh` | Build clean deployable `dist/*.tar.gz` from git-tracked files | None (user) | Creates `dist/` tarball |
+| `scripts/build_release.sh` | Build clean deployable `dist/*.tar.gz` from git-tracked files (refuses an untagged HEAD) | None (user) | Creates `dist/` tarball |
 | `scripts/install_logo.sh` | Install customer logos into `static/logos/` + write config.yaml logo section | None (user) | `static/logos/`, `config.yaml` |
 | `lib.sh` (sourced, not run) | Shared error-reporting helpers: die/warn/step/ok/run_step/require_cmd | — | — |
 | `dev-setup.sh` | Interactive developer quick-start: git pull, venv, prompts, env | None (user) | Creates `.env.local`, venv, `instance/` DB |
-| `scripts/backup.sh` + `scripts/backup_db.py` | SQLite backup via the SQLite backup API: create, `--list`, `--prune`, interactive `--restore` (30-day default retention) | None (user) | Writes `backups/` |
+| `scripts/backup.sh` + `scripts/backup_db.py` | SQLite + `config.yaml` backup via the SQLite backup API and a paired config copy (both 0600): create, `--list`, `--prune`, interactive `--restore` (restores both; 30-day default retention) | None (user) | Writes `backups/` |
 | `scripts/export_db.py` | Nightly JSON export of `status_items` + `status_history` with 30-day retention | None (user) | Writes `exports/` |
 | `scripts/validate.sh` | Single-command validation gate (22 checks: static, suite, contracts, budgets, hygiene, live 33-case walker) | None (user) | None (uses a throwaway copy) |
 | `scripts/system_test_walk.py` + `scripts/system_test_sink.py` | 33-case live functional walker (stdlib HTTP) + local HTTP/SMTP sink for healthcheck and alert verification | None (user) | Writes `/tmp/notify_e2e/*` |
@@ -118,7 +118,7 @@ start.sh
     │   spaces/quotes survive export
     │
     └── Launch gunicorn in the background
-        └── nohup .venv/bin/gunicorn --bind 0.0.0.0:8920 --workers 2 --timeout 30 app:app
+        └── nohup .venv/bin/gunicorn --bind 0.0.0.0:8920 --workers 1 --threads 4 --timeout 30 app:app
             >> logs/server.log 2>&1 &
         ├── Write PID to .server.pid (for stop.sh)
         └── Print "Running on http://0.0.0.0:8920 (PID $!, gunicorn)"
@@ -216,8 +216,8 @@ rebuild.sh
     │   └── pip install -r requirements.txt  (flask, gunicorn, pyyaml, python-dotenv)
     │
     ├── Run any pending database migrations
-    │   └── Calls init_db() which CREATEs tables IF NOT EXISTS
-    │       (idempotent — safe to run repeatedly)
+    │   └── Calls init_db()/migrate_db() which applies versioned
+    │       CREATE TABLE IF NOT EXISTS steps (idempotent — safe to repeat)
     │
     ├── Verify config.yaml is valid YAML
     │   └── python -c "import yaml; yaml.safe_load(open('config.yaml'))"
@@ -229,7 +229,7 @@ rebuild.sh
 ### Use Cases
 
 - After pulling new app.py code with dependency changes
-- When SQLite database schema needs migration (new tables added via CREATE TABLE IF NOT EXISTS)
+- When SQLite database schema needs migration (new tables added via versioned `MIGRATIONS`, applied on startup)
 - Before fresh deployments to verify all components work end-to-end
 - Post-hardware upgrades to rebuild venv on new architecture
 
@@ -239,12 +239,12 @@ rebuild.sh
 
 ### Purpose
 
-Automated, interactive deployment wizard for turning a bare Linux server into a production-ready instance of the app. Runs as the invoking user (non-root by default); root mode additionally installs a hardened systemd unit.
+Automated, interactive deployment wizard for turning a bare Linux server into a production-ready instance of the app. Runs as the invoking user (non-root by default); root mode additionally creates/uses a dedicated `statuspage` system user, deploys to `/opt/status-page` and installs a hardened systemd unit.
 
 ### Usage
 
 ```bash
-./install.sh [OPTIONS] [INSTALL_DIR]     # default: $HOME/.local/share/status-page
+./install.sh [OPTIONS] [INSTALL_DIR]     # default: /opt/status-page (root) or $HOME/.local/share/status-page
 ```
 
 | Option | Env equivalent | Default | Meaning |
@@ -253,7 +253,7 @@ Automated, interactive deployment wizard for turning a bare Linux server into a 
 | `--admin-pass PASS` | `SP_ADMIN_PASS` | prompt | Admin password (hashed with scrypt, never stored in plaintext) |
 | `--port N` | `STATUS_PORT` | `8920` | Listen port (1–65535) |
 | `--host ADDR` | `STATUS_BIND` | `0.0.0.0` | Bind address |
-| `--workers N` | — | `2` | Gunicorn worker count |
+| `--workers N` | — | `1` | Gunicorn worker count (threads handle concurrency) |
 | `--force-env` | `SP_INSTALL_OVERRIDE_ENV=1` | off | Overwrite an existing `.env.local` with the supplied credentials |
 | `-h` / `--help` | — | — | Show usage |
 
@@ -274,9 +274,10 @@ Automated, interactive deployment wizard for turning a bare Linux server into a 
 ## build_release.sh
 
 Packages exactly the git-tracked files into
-`dist/status-my-page-<version>.tar.gz` (version from git tag, falling back
-to short SHA). Extracts under a versioned top-level directory so
-`tar -xzf` + `./install.sh` works directly. No venv/logs/env files leak in.
+`dist/status-my-page-<version>.tar.gz`. The version comes from a tag that
+points **exactly at HEAD** — an untagged HEAD is refused rather than
+mislabelled with an older tag. Extracts under a versioned top-level directory
+so `tar -xzf` + `./install.sh` works directly. No venv/logs/env files leak in.
 
 ```bash
 ./scripts/build_release.sh

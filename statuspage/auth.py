@@ -236,7 +236,7 @@ def get_csrf() -> str:
 
 
 def check_csrf() -> bool:
-    ip = request.remote_addr or ""
+    ip = client_ip()
     header_token = request.headers.get("X-CSRF-Token", "")
     # Only accept CSRF token via header (query params are logged)
     sent = header_token
@@ -280,7 +280,7 @@ def require_admin(require_csrf: bool = True, require_rate_limit: bool = True):
     def decorator(f):
         @wraps(f)
         def wrapped(*args, **kwargs):
-            ip = request.remote_addr or ""
+            ip = client_ip()
             if not session.get("admin"):
                 return _deny("not-logged-in", "Not authenticated")
             is_mutation = request.method not in ("GET", "HEAD", "OPTIONS")
@@ -322,7 +322,7 @@ def enforce_session_idle_expiry() -> None:
 
 
 def login_route():
-    ip = request.remote_addr or ""
+    ip = client_ip()
     seclog = logging.getLogger("statuspage.app")
 
     # Rate limit: lock out IP after too many failures

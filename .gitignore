@@ -20,6 +20,7 @@ scripts/_download_all_mac.py
 
 # Test stubs (leave untracked to avoid cluttering working directory)
 test_fixes.*
+.pytest_cache/
 
 # Agent working files
 .hermes/

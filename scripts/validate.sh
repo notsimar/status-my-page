@@ -253,7 +253,9 @@ else
 fi
 
 AHEAD=$(git rev-list --count origin/main..HEAD 2>/dev/null || echo "?")
-if [ "$AHEAD" = "0" ]; then ok "E5 synced" "local == origin/main"; else no "E5 synced" "${AHEAD} unpushed commit(s)"; fi
+if [ "${SMP_SKIP_SYNC:-0}" = "1" ]; then
+  skip "E5 synced" "SMP_SKIP_SYNC=1 (CI pull request — branch is not main)"
+elif [ "$AHEAD" = "0" ]; then ok "E5 synced" "local == origin/main"; else no "E5 synced" "${AHEAD} unpushed commit(s)"; fi
 
 # ── F. Live end-to-end ───────────────────────────────────────────
 echo "[F] live system test" >&2

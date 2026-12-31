@@ -53,6 +53,9 @@ STATUS_LABEL = {"green": "Operational", "degraded": "Degraded", "red": "Outage"}
 _wake = threading.Event()
 _thread: threading.Thread | None = None
 _start_lock = threading.Lock()
+# Open file handle holding the exclusive drainer flock; must stay referenced
+# for the process lifetime or GC closing it would release the lock (D3).
+_drainer_lock = None
 
 
 # ── Config ─────────────────────────────────────────────────────────
@@ -542,6 +545,36 @@ def send_test() -> dict:
 
 # ── Background drainer ────────────────────────────────────────────
 
+def _acquire_drainer_lock():
+    """Try to become the single alert drainer for this database.
+
+    Returns an open lock file handle on success, or None when another process
+    already holds the lock (or the lock file cannot be opened). Every gunicorn
+    worker imports app.py and would otherwise start its own drainer thread —
+    and flush() does not claim rows, so two workers deliver every alert twice.
+    One worker is the default now, but raising ``--workers`` must not
+    duplicate alerts: only the process holding ``instance/.notify.lock`` drains.
+    """
+    try:
+        from statuspage.config import get_db_path
+        path = get_db_path().parent / ".notify.lock"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        fh = open(path, "a+")
+    except Exception as exc:
+        print(f"Notify warning: could not open drainer lock ({exc}); not draining")
+        return None
+    try:
+        import fcntl
+    except ImportError:  # non-POSIX: single-process dev only
+        return fh
+    try:
+        fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        fh.close()
+        return None
+    return fh
+
+
 def _loop(stop: threading.Event) -> None:
     while not stop.is_set():
         try:
@@ -554,11 +587,19 @@ def _loop(stop: threading.Event) -> None:
 
 
 def start_notifier() -> threading.Thread | None:
-    """Start the single drainer thread (idempotent)."""
-    global _thread
+    """Start the single drainer thread (idempotent).
+
+    Returns None when another process already runs the drainer (only one
+    process delivers alerts; see ``_acquire_drainer_lock``).
+    """
+    global _thread, _drainer_lock
     with _start_lock:
         if _thread is not None and _thread.is_alive():
             return _thread
+        lock = _acquire_drainer_lock()
+        if lock is None:
+            return None
+        _drainer_lock = lock
         stop = threading.Event()
         _thread = threading.Thread(target=_loop, args=(stop,), daemon=True,
                                    name="notify-flush")

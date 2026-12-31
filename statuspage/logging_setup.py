@@ -32,6 +32,7 @@ Tuning (environment, all optional):
 from __future__ import annotations
 
 import contextlib
+import ipaddress
 import logging
 import logging.handlers
 import os
@@ -284,30 +285,81 @@ def request_id() -> str:
 
 # ── Request info extraction ─────────────────────────────────────────
 
-def _trust_proxy() -> bool:
-    """Whether X-Forwarded-For may be trusted for client-IP resolution.
+def _trusted_proxy_config() -> tuple[str, list]:
+    """Parse ``STATUS_TRUST_PROXY`` into (mode, networks).
 
-    Off by default: without a reverse proxy, clients can spoof XFF and
-    poison access logs / dodge per-IP rate limits. Enable ONLY behind a
-    proxy that overwrites (not appends to) the header:
-      STATUS_TRUST_PROXY=1  in .env / environment
+    Modes: ``off`` (unset — trust nobody), ``any`` (1/true/yes — trust any
+    peer, legacy), ``list`` (comma-separated IPs/CIDRs of trusted proxies).
+    Invalid list entries are ignored; a list with no valid entry trusts nobody.
     """
-    return os.environ.get("STATUS_TRUST_PROXY", "").lower() in ("1", "true", "yes")
+    raw = os.environ.get("STATUS_TRUST_PROXY", "").strip()
+    if not raw:
+        return "off", []
+    if raw.lower() in ("1", "true", "yes"):
+        return "any", []
+    nets = []
+    for entry in raw.replace(";", ",").split(","):
+        entry = entry.strip()
+        if not entry:
+            continue
+        try:
+            nets.append(ipaddress.ip_network(entry, strict=False))
+        except ValueError:
+            continue
+    return "list", nets
 
 
 def client_ip() -> str:
-    """Best-effort client IP.
+    """Single client-IP resolver for logs and auth rate limits (D4).
 
-    Honours X-Forwarded-For only when STATUS_TRUST_PROXY is enabled (i.e.
-    the app sits behind a reverse proxy that sets the header). Takes the
-    LEFTMOST forwarded entry (the original client). Otherwise uses
-    remote_addr, which cannot be spoofed.
+    ``STATUS_TRUST_PROXY``:
+      unset / 0             — XFF ignored, remote_addr wins (default)
+      1 / true / yes        — trust any peer; leftmost XFF entry (legacy; only
+                              safe when the proxy overwrites the header)
+      10.0.0.5,10.0.0.0/24  — trust only those direct-peer addresses; walk XFF
+                              right-to-left, skipping trusted proxy hops, and
+                              return the first untrusted IP. This stays correct
+                              with an appending proxy (nginx
+                              ``$proxy_add_x_forwarded_for``) because a
+                              client-supplied leftmost entry is not believed.
+
+    The same resolver feeds access logs AND auth rate-limit keying, so behind
+    a reverse proxy one person's bad logins lock out only that person, and a
+    directly exposed app cannot be spoofed into dodging a lockout.
     """
-    if _trust_proxy():
-        forwarded = request.headers.get("X-Forwarded-For", "")
-        if forwarded:
-            return forwarded.split(",")[0].strip()
-    return request.remote_addr or "-"
+    remote = request.remote_addr or "-"
+    mode, nets = _trusted_proxy_config()
+    if mode == "off":
+        return remote
+    try:
+        remote_addr = ipaddress.ip_address(remote)
+    except ValueError:
+        return remote
+    if mode == "list" and not any(remote_addr in n for n in nets):
+        return remote
+
+    forwarded = request.headers.get("X-Forwarded-For", "")
+    hops = [h.strip() for h in forwarded.split(",") if h.strip()]
+    if mode == "any":
+        candidate = hops[0] if hops else ""
+        try:
+            ipaddress.ip_address(candidate)
+            return candidate
+        except ValueError:
+            return remote
+
+    # mode == "list": right-to-left, skipping hops that are trusted proxies.
+    fallback = remote
+    for hop in reversed(hops):
+        try:
+            addr = ipaddress.ip_address(hop)
+        except ValueError:
+            continue
+        if any(addr in n for n in nets):
+            fallback = hop  # a trusted hop: only used if nothing untrusted
+            continue
+        return hop
+    return fallback
 
 
 def browser_summary() -> str:

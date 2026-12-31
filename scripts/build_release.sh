@@ -6,15 +6,21 @@
 #   extracted into status-my-page/ so `tar -xzf ... && cd status-my-page &&
 #   ./install.sh` just works.
 #
-# The version is taken from the latest git tag (falling back to short SHA).
+# The version is taken from a tag that points exactly at HEAD; an untagged
+# HEAD is refused rather than mislabelled with an older tag.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
-VERSION=$(git describe --tags --abbrev=0 2>/dev/null || echo "")
-if [ -z "$VERSION" ]; then
-    VERSION="0.0.0-$(git rev-parse --short HEAD)"
+# The version must come from a tag that points AT HEAD. Falling back to an
+# older tag mislabels the build (tags stopped at v1.1.0 while 34 commits
+# landed on main), so refuse an untagged HEAD instead (D8).
+if ! git describe --tags --exact-match HEAD >/dev/null 2>&1; then
+    echo "Error: HEAD is not tagged — refusing to build a mislabelled release." >&2
+    echo "  Tag the commit first:  git tag -a vX.Y.Z -m 'Release X.Y.Z'" >&2
+    exit 1
 fi
+VERSION=$(git describe --tags --exact-match HEAD)
 NAME="status-my-page-${VERSION}"
 
 OUT_DIR="dist"

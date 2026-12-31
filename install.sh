@@ -16,12 +16,13 @@
 #   --admin-pass PASS       Admin password          (env: SP_ADMIN_PASS)
 #   --port N                Listen port             (env: STATUS_PORT, default 8920)
 #   --host ADDR             Bind address            (env: STATUS_BIND, default 0.0.0.0)
-#   --workers N             Gunicorn workers        (default 2)
+#   --workers N             Gunicorn workers        (default 1)
 #   --force-env             Overwrite existing .env.local with supplied creds
 #                           (env: SP_INSTALL_OVERRIDE_ENV=1)
 #   -h | --help             Show this help
 #
 # Default INSTALL_DIR = $HOME/.local/share/status-page
+# (root mode: /opt/status-page, service runs as user `statuspage`)
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -41,7 +42,10 @@ ADMIN_USER="${SP_ADMIN_USER:-}"
 ADMIN_PASS="${SP_ADMIN_PASS:-}"
 STATUS_PORT="${STATUS_PORT:-8920}"
 BIND_HOST="${STATUS_BIND:-0.0.0.0}"
-GUNICORN_WORKERS=2
+# One worker by default: one operator with no viewer traffic needs no more,
+# and every extra worker duplicates the healthcheck and alert-drainer threads.
+# Threads (not processes) handle concurrency.
+GUNICORN_WORKERS=1
 FORCE_ENV="${SP_INSTALL_OVERRIDE_ENV:-0}"
 
 while [ $# -gt 0 ]; do
@@ -58,7 +62,16 @@ while [ $# -gt 0 ]; do
     esac
 done
 
-SERVICE_USER="$(whoami)"
+# Root mode is determined up front: it changes the default install dir
+# (/opt/status-page, outside root's home which ProtectHome=true hides) and the
+# service account (a dedicated `statuspage` user, never root) — D6.
+if [ "$(id -u)" -eq 0 ]; then
+    ROOTMODE=1
+    SERVICE_USER="statuspage"
+else
+    ROOTMODE=0
+    SERVICE_USER="$(whoami)"
+fi
 SYSTEMD_NAME="status-page.service"
 NONINTERACTIVE=0
 if [ -n "$ADMIN_USER" ] && [ -n "$ADMIN_PASS" ]; then
@@ -67,7 +80,11 @@ fi
 
 step "Validating installation path"
 case "$INSTALL_DIR" in
-    "") INSTALL_DIR="$HOME/.local/share/status-page" ;;
+    "") if [ "$ROOTMODE" -eq 1 ]; then
+            INSTALL_DIR="/opt/status-page"
+        else
+            INSTALL_DIR="$HOME/.local/share/status-page"
+        fi ;;
     /*) : ;;
     *)  die "Install path must be absolute: $INSTALL_DIR" \
            "Pass a full path, e.g. $HOME/.local/share/status-page" ;;
@@ -91,12 +108,20 @@ if [ "$PYTHON_MAJOR" -lt 3 ] || { [ "$PYTHON_MAJOR" -eq 3 ] && [ "$PYTHON_MINOR"
 fi
 ok "Python version: $PYTHON_VER"
 
-if [ "$(id -u)" -eq 0 ]; then
-    warn "Running as root. Will attempt system installs and ownership changes."
-    ROOTMODE=1
+if [ "$ROOTMODE" -eq 1 ]; then
+    if ! id "$SERVICE_USER" >/dev/null 2>&1; then
+        step "Creating service user"
+        if command -v useradd >/dev/null 2>&1; then
+            run_step "create system user $SERVICE_USER" \
+                useradd --system --no-create-home --shell /usr/sbin/nologin "$SERVICE_USER"
+        else
+            die "Cannot create service user '$SERVICE_USER'." \
+                "Create it manually: useradd --system --no-create-home --shell /usr/sbin/nologin $SERVICE_USER"
+        fi
+    fi
+    ok "Running as root; service will run as dedicated user $SERVICE_USER."
 else
     ok "Running as non-root user $SERVICE_USER. Skipping system packages, user creation, systemd."
-    ROOTMODE=0
 fi
 
 UPGRADE=0
@@ -139,8 +164,10 @@ if [ -d "$ROOT_DIR/logos" ] && [ -n "$(ls -A "$ROOT_DIR/logos" 2>/dev/null)" ]; 
 fi
 
 if [ "$ROOTMODE" -eq 1 ]; then
-    chown -R "$SERVICE_USER":"$SERVICE_USER" \
-        "$INSTALL_DIR"/{instance,logs,archives,config.yaml} 2>/dev/null || true
+    # Everything in the install tree belongs to the service user: the app
+    # writes config.yaml (and its .bak rotations) in the install dir, plus
+    # instance/, logs/, archives/ and static/logos/.
+    chown -R "$SERVICE_USER":"$SERVICE_USER" "$INSTALL_DIR" 2>/dev/null || true
 else
     chmod -R u+rwX "$INSTALL_DIR"
 fi
@@ -333,6 +360,9 @@ else
     echo "Credentials set: user=$ADMIN_USER (new password)"
 fi
 chmod 0600 "$ENV_FILE"
+if [ "$ROOTMODE" -eq 1 ]; then
+    chown "$SERVICE_USER":"$SERVICE_USER" "$ENV_FILE" 2>/dev/null || true
+fi
 ok "Env file ready at $ENV_FILE"
 
 # Post-write sanity check (authoritative): parse the file via dotenv exactly
@@ -358,6 +388,9 @@ if ! run_step "seed database (init_db)" \
 fi
 
 if [ "$ROOTMODE" -eq 1 ]; then
+    # Final ownership pass after venv, env file and DB seed so the service
+    # user can run the venv, read .env.local and write its data dirs.
+    chown -R "$SERVICE_USER":"$SERVICE_USER" "$INSTALL_DIR" 2>/dev/null || true
     step "Installing systemd service"
     cat > "/etc/systemd/system/$SYSTEMD_NAME" << SVCEOF
 [Unit]
@@ -371,7 +404,7 @@ Group=$SERVICE_USER
 WorkingDirectory=$INSTALL_DIR
 EnvironmentFile=$ENV_FILE
 Environment="PATH=$VENV_DIR/bin:/usr/local/bin:/usr/bin"
-ExecStart=$VENV_DIR/bin/gunicorn --bind $BIND_HOST:$STATUS_PORT --workers $GUNICORN_WORKERS --timeout 30 app:app
+ExecStart=$VENV_DIR/bin/gunicorn --bind $BIND_HOST:$STATUS_PORT --workers $GUNICORN_WORKERS --threads 4 --timeout 30 app:app
 Restart=on-failure
 RestartSec=5
 

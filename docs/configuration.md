@@ -208,8 +208,9 @@ remaining checks are healthy.
 | `STATUS_ADMIN_USER` | Override admin username from config.yaml (`_base.admin.user`) | No | `john` | Takes precedence over the config value; read at every config load |
 | `STATUS_ADMIN_PASS_HASH` | Password hash for Flask auth (REQUIRED — app refuses to start without it) | Yes | `scrypt:32768:8:1$<salt>$<hex>` | **Never** store plaintext passwords |
 | `STATUS_SECRET_KEY` | Flask session signing key | Recommended | `a1b2c3d4e5f6...` | If unset, one is auto-generated **persisted at `instance/.secret_key`** (mode 600), so multi-worker deployments share a key and sessions survive restarts |
+| `STATUS_CONFIG_PATH` | Path to `config.yaml` (relative to the app dir or absolute) | No | `<app>/config.yaml` | Docker sets it to `/app/instance/config.yaml` so the config sits in the persistent data volume |
 | `STATUS_NO_ARCHIVE=1` | Disable DB archival on server restart | No | (any value) | Use only for development/testing |
-| `STATUS_TRUST_PROXY=1` | Trust `X-Forwarded-For` header for client IP resolution | No | — | Enable **only** behind a reverse proxy that *overwrites* (not appends to) the header. Default off: direct clients cannot spoof IPs into access.log or dodge per-IP rate limits |
+| `STATUS_TRUST_PROXY` | Trusted reverse-proxy peer(s) whose `X-Forwarded-For` is honoured for client IP (logs + login/mutation rate limits) | No | `127.0.0.1` or `10.0.0.5,10.0.0.0/24` | Comma-separated IPs/CIDRs of the reverse proxy. Chain is walked right-to-left skipping trusted hops, so an appending proxy's real client wins over a spoofed leftmost entry. `1`/`true`/`yes` is legacy "trust any peer, leftmost entry" — only when the proxy overwrites the header. Default off: direct clients cannot spoof IPs or dodge per-IP rate limits |
 | `STATUS_SECURE_COOKIES=1` | Set the `Secure` flag on session cookies | No | — | Enable on HTTPS deployments |
 | `STATUS_LOG_LEVEL` | Minimum level written to `access.log` / `app.log` | No | `INFO` | One of `DEBUG`/`INFO`/`WARNING`/`ERROR`; anything else falls back to `INFO` |
 | `STATUS_LOG_MAX_BYTES` | Rotate a log file once it reaches this size | No | `5242880` (5 MiB) | Values below 1024 are ignored (treated as unset) |
@@ -219,12 +220,13 @@ remaining checks are healthy.
 | `STATUS_METRICS_TOKEN` | Bearer token for `GET /metrics` (Prometheus) | No | a long random string | When unset the endpoint returns 404 (disabled). Send `Authorization: Bearer <token>`; compared timing-safely |
 | `STATUS_DISABLE_NOTIFICATIONS=1` | Don't start the webhook/email outbox drainer | No | — | Development/testing only |
 
-> **Behind a reverse proxy?** Add `STATUS_TRUST_PROXY=1` to the env file
-> (`<install_dir>/.env.local` for install.sh deployments, or your systemd
-> `EnvironmentFile=`) so access logs and login-lockout rate limiting see real
-> client IPs. Without it, every visitor appears as the proxy's IP
-> (`127.0.0.1`) and a single abusive client could lock out all users sharing
-> that address.
+> **Behind a reverse proxy?** Set `STATUS_TRUST_PROXY` to the proxy's address
+> (e.g. `127.0.0.1`) in the env file (`<install_dir>/.env.local` for install.sh
+> deployments, or your systemd `EnvironmentFile=`), or a comma-separated
+> IP/CIDR list. The app then resolves each real client IP for access logs **and**
+> login/mutation rate-limit keying, so one abusive client locks out only
+> itself. Without it, every visitor appears as the proxy's IP (`127.0.0.1`)
+> and a single abusive client could lock out all users sharing that address.
 
 ### Archives retention
 
@@ -377,22 +379,35 @@ load side lives in `statuspage/config.py`:
 
 ### Changing DB Schema
 
-SQLite migrations are handled automatically via `init_db()` (in
-`statuspage/db.py`):
+Schema changes are versioned with SQLite's `PRAGMA user_version` and applied on
+every startup (`statuspage/db.py`):
+
+- `app.py` calls `migrate_db()` when the DB file already exists; a brand-new DB
+  goes through `init_db()`, which runs the same migrations before seeding.
+- Steps live in `MIGRATIONS` as `(version, label, apply_fn)`; `SCHEMA_VERSION`
+  is the last entry. The migration runs under the cross-process lock
+  `db_write_lock()` (`instance/.db.lock`), so two workers booting at once do
+  not race.
+- Every step must be idempotent (`CREATE TABLE IF NOT EXISTS`, guarded
+  `ALTER TABLE ... ADD COLUMN`): an existing database sits at `user_version` 0
+  with its tables already present, and a crash between a step and its version
+  bump re-runs that step on the next start. Never edit a shipped step — append
+  a new one.
+- `init_db()` still takes an automatic archive snapshot of the DB before
+  seeding on fresh deploys.
+
+Example:
+
 ```python
-def init_db():
-    with _db_lock:
-        db = get_db()
-        db.execute("CREATE TABLE IF NOT EXISTS status_items (...)")
-        db.execute("CREATE TABLE IF NOT EXISTS status_history (...)")
-        db.commit()
+def _migration_v2(db):
+    db.execute("CREATE TABLE IF NOT EXISTS incidents (...)")
+    db.commit()
+
+MIGRATIONS.append((2, "incidents", _migration_v2))
 ```
 
-No explicit migration scripts needed — `CREATE TABLE IF NOT EXISTS` is
-idempotent. For actual schema changes (column additions), use
-`ALTER TABLE ... ADD COLUMN` within the same function before first query
-execution, and note that `init_db()` takes an automatic archive snapshot of the
-DB before seeding on fresh deploys.
+Tests live in `tests/test_db_migrations.py` (old-schema DB, idempotency,
+concurrent migrators, and an `app.py` boot against an old database).
 
 ### Breaking Changes Checklist
 
@@ -401,7 +416,7 @@ Before modifying config.yaml structure:
 2. Update `statuspage/config.py` parsing/migration logic if adding/changing
    top-level sections
 3. Document migration path in release notes
-4. Consider versioning the schema if backward compatibility is needed
+4. Version any schema change via `MIGRATIONS` in `statuspage/db.py`
 5. Remember legacy files with top-level `admin:`/`server:` sections: the
    `_migrate_config_section()` one-directional migration must keep accepting
    them

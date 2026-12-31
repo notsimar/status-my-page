@@ -152,6 +152,18 @@ class TestInstallScriptStructure:
     def test_deploys_lib_sh(self):
         assert "lib.sh" in self.text.split("Deploying files")[1][:600]
 
+    def test_defaults_to_one_worker_with_threads(self):
+        """D3: one worker by default; threads handle concurrency."""
+        assert "GUNICORN_WORKERS=1" in self.text
+        assert "--threads 4" in self.text
+
+    def test_root_mode_uses_opt_and_dedicated_service_user(self):
+        """D6: root install leaves /root (ProtectHome) and never runs as root."""
+        assert "/opt/status-page" in self.text
+        assert 'SERVICE_USER="statuspage"' in self.text
+        assert "useradd --system" in self.text
+        assert "User=$SERVICE_USER" in self.text
+
     def test_deploy_never_overwrites_existing_config_yaml(self):
         """D1: config.yaml is seeded only when absent, never bulk-copied."""
         block = self.text.split('step "Deploying files"', 1)[1]

@@ -103,7 +103,8 @@
 ```
 1. Parse config.yaml via yaml.safe_load()
 2. Validate `items` array — list of configured strings
-3. init_db() — create schema if needed, sync new items from config into DB
+3. migrate_db() — apply versioned schema migrations on an existing DB
+   (init_db() on a brand-new DB: migrate + sync items from config into DB)
 4. Healthcheck worker: _parse_healthchecks() → start_healthchecks()
    spawns the daemon worker thread if any healthcheck is configured
 ```

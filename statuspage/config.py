@@ -139,7 +139,26 @@ _CONFIG_LOCK = threading.Lock()
 _config_lock_state = threading.local()
 
 
+def _resolve_config_path(base_dir: Path) -> Path:
+    """Resolve config.yaml path, honouring ``STATUS_CONFIG_PATH`` (D5).
+
+    Unset → ``<base_dir>/config.yaml`` (classic layout). A relative override is
+    resolved against ``base_dir``; an absolute one is used as-is. Docker sets
+    it to ``/app/instance/config.yaml`` so the config lives in the mounted
+    data volume and survives container replacement.
+    """
+    override = os.environ.get("STATUS_CONFIG_PATH", "").strip()
+    if override:
+        path = Path(override).expanduser()
+        if not path.is_absolute():
+            path = base_dir / path
+        return path
+    return base_dir / CONFIG_FILENAME
+
+
 def _config_file_lock_path() -> Path | None:
+    if CONFIG_PATH is not None:
+        return CONFIG_PATH.parent / ".config.lock"
     if BASE_DIR is None:
         return None
     return BASE_DIR / INSTANCE_DIR_NAME / ".config.lock"
@@ -201,7 +220,7 @@ def init_config_paths(base_dir: Path) -> None:
     """Initialize module-level paths. Call once at startup."""
     global CONFIG_PATH, BASE_DIR, DB_PATH, ARCHIVES_DIR, STATIC_DIR
     BASE_DIR = base_dir
-    CONFIG_PATH = BASE_DIR / CONFIG_FILENAME
+    CONFIG_PATH = _resolve_config_path(BASE_DIR)
     DB_PATH = BASE_DIR / INSTANCE_DIR_NAME / DB_FILENAME
     ARCHIVES_DIR = BASE_DIR / ARCHIVE_DIR_NAME
     STATIC_DIR = BASE_DIR / "static"

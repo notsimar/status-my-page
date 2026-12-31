@@ -18,6 +18,7 @@ transport layer.
 import hashlib
 import hmac
 import json
+import os
 import re
 import socket
 import sqlite3
@@ -604,3 +605,39 @@ class TestRoutes:
     def test_test_endpoint_with_no_channels(self, admin, token, A):
         r = _post(admin, token, {}, path="/api/notifications/test")
         assert r.get_json()["results"]["skipped"] == "no channel enabled"
+
+
+class TestSingleDrainer:
+    """D3: only one process may drain the outbox (no duplicate alerts)."""
+
+    def test_only_one_process_holds_the_drainer_lock(self, A):
+        assert N._drainer_lock is None
+        to_parent_r, to_parent_w = os.pipe()
+        to_child_r, to_child_w = os.pipe()
+        pid = os.fork()
+        if pid == 0:
+            os.close(to_parent_r)
+            os.close(to_child_w)
+            fh = N._acquire_drainer_lock()
+            os.write(to_parent_w, b"1" if fh is not None else b"0")
+            os.read(to_child_r, 1)   # hold the lock until parent is done
+            if fh is not None:
+                fh.close()
+            os._exit(0)
+        os.close(to_parent_w)
+        os.close(to_child_r)
+        assert os.read(to_parent_r, 1) == b"1", "first process should get the lock"
+
+        # A second process (this one) must not become a drainer.
+        assert N._acquire_drainer_lock() is None
+        assert N.start_notifier() is None
+        assert N._thread is None
+
+        os.write(to_child_w, b"x")
+        _, st = os.waitpid(pid, 0)
+        assert os.WIFEXITED(st) and os.WEXITSTATUS(st) == 0
+
+        # Once the holder exits the lock is free again.
+        fh = N._acquire_drainer_lock()
+        assert fh is not None
+        fh.close()

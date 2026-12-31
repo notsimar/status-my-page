@@ -104,6 +104,40 @@ class TestClientIpExtraction:
         with app_obj.app.test_request_context("/", environ_base={"REMOTE_ADDR": ""}):
             assert logging_setup.client_ip() == "-"
 
+    def test_trusted_proxy_list_honours_forwarded(self, A, monkeypatch):
+        monkeypatch.setenv("STATUS_TRUST_PROXY", "10.0.0.0/8")
+        with app_obj.app.test_request_context(
+            "/", environ_base={"REMOTE_ADDR": "10.2.3.4"},
+            headers={"X-Forwarded-For": "198.51.100.7, 10.0.0.1"},
+        ):
+            assert logging_setup.client_ip() == "198.51.100.7"
+
+    def test_untrusted_peer_ignores_forwarded(self, A, monkeypatch):
+        monkeypatch.setenv("STATUS_TRUST_PROXY", "10.0.0.5")
+        with app_obj.app.test_request_context(
+            "/", environ_base={"REMOTE_ADDR": "192.0.2.9"},
+            headers={"X-Forwarded-For": "198.51.100.7"},
+        ):
+            assert logging_setup.client_ip() == "192.0.2.9"
+
+    def test_non_ip_forwarded_entry_ignored(self, A, monkeypatch):
+        monkeypatch.setenv("STATUS_TRUST_PROXY", "10.0.0.5")
+        with app_obj.app.test_request_context(
+            "/", environ_base={"REMOTE_ADDR": "10.0.0.5"},
+            headers={"X-Forwarded-For": "not-an-ip"},
+        ):
+            assert logging_setup.client_ip() == "10.0.0.5"
+
+    def test_appending_proxy_ignores_client_supplied_leftmost(self, A, monkeypatch):
+        """nginx's $proxy_add_x_forwarded_for appends the real client IP; a
+        spoofed leftmost entry must not become the identity/rate-limit key."""
+        monkeypatch.setenv("STATUS_TRUST_PROXY", "10.0.0.5")
+        with app_obj.app.test_request_context(
+            "/", environ_base={"REMOTE_ADDR": "10.0.0.5"},
+            headers={"X-Forwarded-For": "203.0.113.77, 192.0.2.44"},
+        ):
+            assert logging_setup.client_ip() == "192.0.2.44"
+
 
 class TestBrowserSummary:
     @pytest.mark.parametrize("ua,expected", [

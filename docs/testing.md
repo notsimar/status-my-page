@@ -24,7 +24,7 @@ Prove that every guard condition in compound boolean expressions **independently
 |----------|----------|------------|-----------|----------|
 | D3: SecurityGate | statuspage/auth.py (`require_admin`) | `_not_admin() or not _check_csrf() or not _check_mutation_rate(ip)` | Test_D3_SecurityGuard (16 tests across 5 endpoints) | Full MC/DC |
 | D6: CsrfInternalGuard | statuspage/auth.py (`check_csrf`) | `not expected or not hmac.compare_digest(sent, expected)` | Test_D6_CsrfInternalGuard (4 tests) | Full MC/DC |
-| D7: PruneTargetGate | statuspage/db.py L426 (`delete_item`) | `(cfg.get("service") or check_name) == name` | Test_D7_PruneTargetGate (3 tests) | Full MC/DC |
+| D7: PruneTargetGate | statuspage/db.py L577 (`delete_item`) | `(cfg.get("service") or check_name) == name` | Test_D7_PruneTargetGate (3 tests) | Full MC/DC |
 | D8: SlackEnqueueGate | statuspage/slack.py | `not enabled or not webhook_url` | Test_D8_SlackEnqueueGate (3 tests) | Full MC/DC |
 | D9: CsrfMethodGate | statuspage/auth.py | `require_csrf and method not in (GET,HEAD,OPTIONS)` | Test_D9_CsrfMethodGate (4 tests) | Full MC/DC |
 | D10: SlackFlushGate | statuspage/slack.py | `enabled` / `webhook_url` / delivery-ok | Test_D10_SlackFlushGate (4 tests) | Full MC/DC |
@@ -51,7 +51,7 @@ Prove that every guard condition in compound boolean expressions **independently
 | D_nt4: RelayGate | statuspage/notify.py (`normalize_relay`) | security ∈ modes / 1≤port≤65535 / from valid / host⇒from | Test_Dnt4_RelayGate (7 tests) | Full MC/DC |
 | D_nt5: FlushDispatch | statuspage/notify.py (`flush`) | channel routing + per-channel enabled + `attempts < max` | Test_Dnt5_FlushDispatch (6 tests) | Full MC/DC |
 | D_nt6: EmailPrereqGate | statuspage/notify.py (`send_email`) | `not host` / `not recipients` / `not from_addr` | Test_Dnt6_EmailPrereqGate (3 tests) | Full MC/DC |
-| D_seed1: SeedItemFilter | statuspage/db.py L153 (`compute_seed_items`) | `isinstance(n, str) and n.strip()` | Test_D_seed1_SeedItemFilter (4 tests) | Full MC/DC |
+| D_seed1: SeedItemFilter | statuspage/db.py L304 (`compute_seed_items`) | `isinstance(n, str) and n.strip()` | Test_D_seed1_SeedItemFilter (4 tests) | Full MC/DC |
 
 **Total: 30 decisions, every one with condition-level proofs (counts are the
 tests pytest collects per decision class, measured 2026-12-31).
@@ -132,15 +132,20 @@ building with status labels. Uses the shared `_FakeSlack` webhook from
 
 ### Observability & UX — `tests/test_logging.py` + `tests/test_ux_features.py` + `tests/test_env_shell_safety.py`
 
-- **test_logging.py (21 tests)**: request logging — client IP + user agent recorded, `X-Forwarded-For` honoured only with `STATUS_TRUST_PROXY`, status code/duration in log line
+- **test_logging.py (25 tests)**: request logging — client IP + user agent recorded, `X-Forwarded-For` honoured only with `STATUS_TRUST_PROXY` (legacy flag or proxy IP/CIDR allowlist, right-to-left walk over appended chains), status code/duration in log line
 - **test_ux_features.py (6 tests)**: public `/api/status` list shape (no admin detail leaked), reflects toggles, delete 404 JSON / compaction, `429` includes `retry_after`
 - **test_env_shell_safety.py (4 tests)**: env-file values containing spaces/quotes/$ survive `bash source` — install.sh and change_password.py must write single-quoted values
 
 ### Install & Scripts — `tests/test_install_robustness.py` + `tests/test_install_logo.py` + `tests/test_scripts_productionized.py` + `tests/test_dev_setup.py` + `tests/test_dogfood_fixes.py`
 
-- **test_install_robustness.py (20 tests)**: install.sh shell helpers — die/warn/step/ok output routing, `require_cmd` hints, failure captured to err log, pass-hash with `$` chars accepted / truncated hash rejected, deploy never overwrites an existing `config.yaml`
+- **test_install_robustness.py (22 tests)**: install.sh shell helpers — die/warn/step/ok output routing, `require_cmd` hints, failure captured to err log, pass-hash with `$` chars accepted / truncated hash rejected, deploy never overwrites an existing `config.yaml`, default one worker + threads, root mode uses `/opt/status-page` and the `statuspage` user
 - **test_install_logo.py (14 tests)**: `scripts/install_logo.sh` — copies logo + wires config, preserves other sections + non-png extensions, dark/light pair, missing-file and relative-install-dir failures
 - **test_scripts_productionized.py (14 tests)**: deploy-script productionization — dotenv key quoting, upgrade preserves credentials and `config.yaml` / `--force-env` replaces credentials, `--help` exit 0, ci-mode env credentials, installed app boots and logs in
+- **test_db_migrations.py (5 tests)**: versioned schema migrations (D2) — old-schema DB gains missing tables/columns without losing rows, idempotent re-run, empty new file, two concurrent migrators, `app.py` boots against an old DB
+- **test_proxy_trust.py (3 tests)**: proxy-aware rate-limit keying (D4) — trusted-proxy allowlist isolates lockouts per forwarded client, appended chains key on the real client, untrusted peers cannot spoof XFF
+- **test_docker_persistence.py (9 tests)**: Docker config persistence (D5) — `STATUS_CONFIG_PATH` resolution, entrypoint seeds config into the volume once at 0600 without overwriting, execs the command, Dockerfile wiring
+- **test_backup_restore.py (4 tests)**: backup/restore round trip (D7) — DB + paired config both 0600, restore reproduces identical state, prune removes both
+- **test_ci_release.py (6 tests)**: CI and release identity (D8) — workflow runs validate on 3.10–3.14, build refuses untagged HEAD, tagged build names tarball from tag
 - **test_dev_setup.py (8 tests)**: dev-setup.sh prompts — defaults on blank input, password-mismatch re-prompt, password kept when declined, hash single-quoted, `.env.local` 0600, values survive `bash source`
 - **test_dogfood_fixes.py (13 tests)**: regressions found by dogfooding — healthchecks-disabled endpoints return JSON (not 500/409-HTML), notes 2000-char limit enforced + constants agree, missing-id JSON errors, lockout messages carry real remaining time and client IP
 
@@ -399,7 +404,7 @@ python -m pytest tests/ -v
 
 The structural suite is deliberately **brittle** because it should fail if a guard's logic changes — the condition truth table will no longer match expected outputs. This is intentional: any regression in security guards or restoration logic must surface as a test failure.
 
-**Test suite size: 810 tests** (measured 2026-12-31, Python 3.14.4). Per-module
+**Test suite size: 844 tests** (measured 2026-12-31, Python 3.14.4). Per-module
 coverage below was measured the same day with `pytest-cov` over source only
 (`--cov=app --cov=constants --cov=input_filter --cov=healthcheck --cov=statuspage`);
 total statement coverage is **89%**:
@@ -416,16 +421,16 @@ total statement coverage is **89%**:
 | `statuspage/auth.py` | 92% |
 | `statuspage/routes.py` | 93% |
 | `statuspage/routes_static.py` | 88% |
-| `statuspage/db.py` | 88% |
+| `statuspage/db.py` | 86% |
 | `statuspage/_healthcheck_impl.py` | 87% |
-| `statuspage/logging_setup.py` | 85% |
+| `statuspage/logging_setup.py` | 84% |
 | `statuspage/notify.py` | 85% |
-| `statuspage/config.py` | 83% |
-| `app.py` | 70% |
+| `statuspage/config.py` | 84% |
+| `app.py` | 71% |
 | `statuspage/healthcheck.py` | 67% |
 
-`app.py` (70%) is a composition root: the uncovered lines are the dotenv /
-secret-key branches, the fresh-DB init failure path, the background-start
+`app.py` (71%) is a composition root: the uncovered lines are the dotenv /
+secret-key branches, the fresh-DB init/migration failure path, the background-start
 switches and the `__main__` block; its factory path is covered by the
 functional and live suites rather than unit tests.
 

@@ -4,10 +4,19 @@ Handles schema creation, migrations, seeding, queries, and archival.
 """
 from __future__ import annotations
 
+import contextlib
 import datetime as dt
 import json
+import os
 import sqlite3
 import tempfile
+import threading
+from collections.abc import Callable
+
+try:
+    import fcntl
+except ImportError:  # pragma: no cover - non-POSIX hosts degrade to in-process locking
+    fcntl = None
 
 from statuspage.config import get_db_path, get_archives_dir, load_config
 from constants import (
@@ -45,6 +54,18 @@ def _new_connection() -> sqlite3.Connection:
 
 
 # ── Schema & Migrations ─────────────────────────────────────────────
+#
+# Schema changes are versioned with SQLite's `PRAGMA user_version` and applied
+# on EVERY startup by migrate_db(). Previously app.py called init_db() only
+# when the DB file was absent, so a database created by an older release never
+# received new tables: `git pull` + restart, rebuild.sh or a new image on an
+# old volume skipped every CREATE TABLE below and the new feature failed at
+# runtime with "no such table".
+#
+# Every step MUST be idempotent (CREATE TABLE IF NOT EXISTS / guarded ALTER
+# TABLE): an existing database sits at user_version 0 with its tables already
+# present, and a crash between a step and its version bump re-runs the step on
+# the next start.
 
 def create_schema(db: sqlite3.Connection) -> None:
     """Create tables and backfill columns for older databases."""
@@ -144,6 +165,136 @@ def create_notification_table(db: sqlite3.Connection) -> None:
     db.commit()
 
 
+def create_slack_table(db: sqlite3.Connection) -> None:
+    """Create the Slack digest outbox (kept lazily creatable in slack.py too)."""
+    db.execute(
+        """CREATE TABLE IF NOT EXISTS slack_outbox (
+            id        INTEGER PRIMARY KEY AUTOINCREMENT,
+            item_name TEXT    NOT NULL,
+            old_value TEXT    DEFAULT '',
+            new_value TEXT    DEFAULT '',
+            occurred  TEXT    NOT NULL
+        )"""
+    )
+    db.commit()
+
+
+def create_rate_limits_table(db: sqlite3.Connection) -> None:
+    """Create the persisted rate-limiter state table (auth.py also creates lazily)."""
+    db.execute(
+        "CREATE TABLE IF NOT EXISTS rate_limits ("
+        " scope TEXT PRIMARY KEY, value TEXT NOT NULL, updated REAL NOT NULL)"
+    )
+    db.commit()
+
+
+def _migration_v1(db: sqlite3.Connection) -> None:
+    """Baseline schema: every table the app expects."""
+    create_schema(db)
+    create_history_table(db)
+    create_metrics_table(db)
+    create_notification_table(db)
+    create_slack_table(db)
+    create_rate_limits_table(db)
+
+
+# (version, label, apply). Append new steps; never edit a shipped one.
+MIGRATIONS: list[tuple[int, str, Callable[[sqlite3.Connection], None]]] = [
+    (1, "baseline schema including outboxes and rate limits", _migration_v1),
+]
+SCHEMA_VERSION = MIGRATIONS[-1][0]
+
+
+# ── Cross-process migration lock ────────────────────────────────────
+
+_db_lock_state = threading.local()
+
+
+@contextlib.contextmanager
+def db_write_lock():
+    """Cross-process exclusive lock around schema migration.
+
+    Re-entrant per thread: a nested caller reuses the held descriptor because
+    a second ``flock`` on a fresh descriptor conflicts even inside one process.
+    Degrades to a no-op when ``fcntl`` is unavailable rather than blocking
+    startup on platforms without it.
+    """
+    depth = getattr(_db_lock_state, "depth", 0)
+    if depth:
+        _db_lock_state.depth = depth + 1
+        try:
+            yield
+        finally:
+            _db_lock_state.depth -= 1
+        return
+
+    fd = None
+    path = get_db_path().parent / ".db.lock"
+    if fcntl is not None:
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            fd = os.open(str(path), os.O_CREAT | os.O_RDWR, 0o600)
+            fcntl.flock(fd, fcntl.LOCK_EX)
+        except OSError:
+            if fd is not None:
+                try:
+                    os.close(fd)
+                except OSError:
+                    pass
+            fd = None
+    _db_lock_state.depth = 1
+    try:
+        yield
+    finally:
+        _db_lock_state.depth = 0
+        if fd is not None:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_UN)
+            except OSError:
+                pass
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+
+
+def apply_migrations(db: sqlite3.Connection) -> int:
+    """Apply pending schema migrations on an open connection.
+
+    Returns the number of migrations applied. Safe to call repeatedly and from
+    multiple processes (callers hold ``db_write_lock``).
+    """
+    current = db.execute("PRAGMA user_version").fetchone()[0] or 0
+    applied = 0
+    for version, _label, step in MIGRATIONS:
+        if version <= current:
+            continue
+        step(db)
+        # PRAGMA values cannot be bound as parameters; version is our own int.
+        db.execute(f"PRAGMA user_version = {int(version)}")
+        db.commit()
+        applied += 1
+    return applied
+
+
+def migrate_db() -> int:
+    """Bring the database schema up to ``SCHEMA_VERSION``.
+
+    Idempotent and safe to call on every startup; takes the cross-process lock
+    so concurrently booting workers do not race the migration.
+    """
+    db_path = get_db_path()
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    with db_write_lock():
+        db = sqlite3.connect(str(db_path), timeout=30)
+        db.row_factory = sqlite3.Row
+        try:
+            db.execute("PRAGMA journal_mode=WAL")
+            return apply_migrations(db)
+        finally:
+            db.close()
+
+
 # ── Seeding & Sync ──────────────────────────────────────────────────
 
 def compute_seed_items() -> list[str]:
@@ -203,30 +354,30 @@ def init_db() -> None:
 
     db_path = get_db_path()
     db_path.parent.mkdir(parents=True, exist_ok=True)
-    db = sqlite3.connect(str(db_path))
-    db.row_factory = sqlite3.Row
 
     seed_items = compute_seed_items()
     seed_set = set(seed_items)
 
-    create_schema(db)
-    deleted_count, inserted_count = sync_db_to_config(db, seed_items)
-    restore_runtime_overrides(db, seed_set)
+    with db_write_lock():
+        db = sqlite3.connect(str(db_path), timeout=30)
+        db.row_factory = sqlite3.Row
+        try:
+            apply_migrations(db)
+            deleted_count, inserted_count = sync_db_to_config(db, seed_items)
+            restore_runtime_overrides(db, seed_set)
 
-    action = f'Rebuilt {len(seed_items)} config items from config.yaml'
-    if deleted_count:
-        action += f" ({deleted_count} removed)"
-    if inserted_count:
-        action += f", {inserted_count} added"
-    print(action)
+            action = f'Rebuilt {len(seed_items)} config items from config.yaml'
+            if deleted_count:
+                action += f" ({deleted_count} removed)"
+            if inserted_count:
+                action += f", {inserted_count} added"
+            print(action)
 
-    create_history_table(db)
-    create_metrics_table(db)
-    create_notification_table(db)
-    restore_history_from_yaml(db)
+            restore_history_from_yaml(db)
 
-    db.commit()
-    db.close()
+            db.commit()
+        finally:
+            db.close()
 
 
 # ── Archive snapshot ────────────────────────────────────────────────

@@ -29,6 +29,29 @@ BACKUPS_DIR = BASE_DIR / "backups"
 DEFAULT_RETENTION_DAYS = 30
 
 
+def config_path() -> Path:
+    """Resolve config.yaml (honours STATUS_CONFIG_PATH, same as the app)."""
+    override = os.environ.get("STATUS_CONFIG_PATH", "").strip()
+    if override:
+        p = Path(override).expanduser()
+        return p if p.is_absolute() else BASE_DIR / p
+    return BASE_DIR / "config.yaml"
+
+
+def _secure_mode(path: Path) -> None:
+    """Backups hold the SMTP password/healthchecks; keep them owner-only."""
+    try:
+        os.chmod(path, 0o600)
+    except OSError:
+        pass
+
+
+def _paired_config_backup(backup_path: Path) -> Path:
+    """Backup file name pairing the config copy for a status_<ts>.db file."""
+    ts = backup_path.stem.replace("status_", "")
+    return BACKUPS_DIR / f"config_{ts}.yaml"
+
+
 def get_connection():
     """Return a DB connection."""
     conn = sqlite3.connect(str(DB_PATH))
@@ -38,7 +61,12 @@ def get_connection():
 
 
 def create_backup(retention_days: int = DEFAULT_RETENTION_DAYS) -> Path:
-    """Create a consistent backup of the database using SQLite backup API."""
+    """Create a consistent backup of the database AND config.yaml.
+
+    The DB snapshot uses SQLite's backup API (WAL-safe). config.yaml holds
+    healthchecks, alerting credentials and settings, so it is archived
+    alongside under the same timestamp, both mode 0600 (D7).
+    """
     if not DB_PATH.exists():
         print(f"Database not found at {DB_PATH}")
         sys.exit(1)
@@ -58,6 +86,16 @@ def create_backup(retention_days: int = DEFAULT_RETENTION_DAYS) -> Path:
     finally:
         src_conn.close()
         dst_conn.close()
+    _secure_mode(backup_path)
+
+    cfg = config_path()
+    if cfg.exists():
+        cfg_backup = _paired_config_backup(backup_path)
+        shutil.copyfile(cfg, cfg_backup)
+        _secure_mode(cfg_backup)
+        print(f"Config backup created: {cfg_backup.name}")
+    else:
+        print(f"Warning: no config.yaml found at {cfg} — DB backed up without config")
 
     # Prune old backups after successful creation
     prune_backups(retention_days)
@@ -73,16 +111,17 @@ def prune_backups(retention_days: int = DEFAULT_RETENTION_DAYS) -> int:
     cutoff = datetime.now() - timedelta(days=retention_days)
     deleted = 0
 
-    for f in BACKUPS_DIR.glob("status_*.db"):
-        try:
-            ts_str = f.stem.replace("status_", "")
-            file_dt = datetime.strptime(ts_str, "%Y%m%d_%H%M%S")
-            if file_dt < cutoff:
-                f.unlink()
-                deleted += 1
-                print(f"Deleted old backup: {f.name}")
-        except ValueError:
-            continue
+    for pattern in ("status_*.db", "config_*.yaml"):
+        for f in BACKUPS_DIR.glob(pattern):
+            try:
+                ts_str = f.stem.split("_", 1)[1]
+                file_dt = datetime.strptime(ts_str, "%Y%m%d_%H%M%S")
+                if file_dt < cutoff:
+                    f.unlink()
+                    deleted += 1
+                    print(f"Deleted old backup: {f.name}")
+            except ValueError:
+                continue
 
     if deleted:
         print(f"Pruned {deleted} backup(s) older than {retention_days} days")
@@ -95,7 +134,8 @@ def list_backups() -> None:
         print("No backups directory found")
         return
 
-    backups = sorted(BACKUPS_DIR.glob("status_*.db"))
+    backups = sorted(list(BACKUPS_DIR.glob("status_*.db")) +
+                     list(BACKUPS_DIR.glob("config_*.yaml")))
     if not backups:
         print("No backups found")
         return
@@ -105,7 +145,7 @@ def list_backups() -> None:
     now = datetime.now()
     for f in backups:
         try:
-            ts_str = f.stem.replace("status_", "")
+            ts_str = f.stem.split("_", 1)[1]
             file_dt = datetime.strptime(ts_str, "%Y%m%d_%H%M%S")
             age = now - file_dt
             age_str = f"{age.days}d {age.seconds//3600}h"
@@ -117,14 +157,21 @@ def list_backups() -> None:
 
 
 def restore_backup(backup_name: str) -> None:
-    """Restore a backup to the live database (requires stopping the app first)."""
+    """Restore a backup (DB + paired config.yaml) to the live paths.
+
+    Requires stopping the app first. The config copy is restored when the
+    matching ``config_<timestamp>.yaml`` exists next to the DB backup.
+    """
     backup_path = BACKUPS_DIR / backup_name
     if not backup_path.exists():
         print(f"Backup not found: {backup_name}")
         sys.exit(1)
 
-    if DB_PATH.exists():
+    cfg_backup = _paired_config_backup(backup_path)
+    if DB_PATH.exists() or cfg_backup.exists():
         print(f"WARNING: This will overwrite the live database at {DB_PATH}")
+        if cfg_backup.exists():
+            print(f"         and the live config at {config_path()}")
         confirm = input("Type 'yes' to confirm: ")
         if confirm != "yes":
             print("Aborted")
@@ -139,6 +186,15 @@ def restore_backup(backup_name: str) -> None:
     finally:
         src_conn.close()
         dst_conn.close()
+
+    if cfg_backup.exists():
+        live_cfg = config_path()
+        live_cfg.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(cfg_backup, live_cfg)
+        _secure_mode(live_cfg)
+        print(f"Restored config from {cfg_backup.name}")
+    else:
+        print(f"No paired config backup ({cfg_backup.name}); config.yaml left unchanged")
 
 
 def main():

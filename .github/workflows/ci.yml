@@ -1,0 +1,42 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  validate:
+    name: validate.sh (Python ${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.10", "3.11", "3.12", "3.13", "3.14"]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install runtime dependencies (offline vendor wheels)
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install --no-index --find-links vendor -r requirements.txt
+
+      - name: Install test dependencies
+        run: python -m pip install pytest pytest-cov
+
+      - name: Ensure gate tools
+        run: sudo apt-get update && sudo apt-get install -y rsync curl
+
+      - name: Run validation gate
+        env:
+          # On pull requests HEAD is a branch ahead of main by design; the
+          # local "synced with origin/main" hygiene check does not apply.
+          SMP_SKIP_SYNC: ${{ github.event_name == 'pull_request' && '1' || '0' }}
+        run: |
+          SMP_PYTHON="$(command -v python)" bash scripts/validate.sh

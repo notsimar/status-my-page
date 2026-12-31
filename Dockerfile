@@ -18,6 +18,7 @@ RUN pip install --no-cache-dir -r requirements.txt python-dotenv
 
 # Copy application source code
 COPY --chown=statuspage:statuspage . .
+RUN chmod +x scripts/docker-entrypoint.sh
 
 # Ensure instance, logs, and archives directories exist with right permissions
 RUN mkdir -p instance logs archives && \
@@ -30,8 +31,13 @@ USER statuspage
 EXPOSE 8920
 
 # Environment defaults
+# config.yaml holds live settings and must live in the mounted instance/
+# volume (not /app) so it survives container replacement (D5).
 ENV PYTHONUNBUFFERED=1 \
-    STATUS_PORT=8920
+    STATUS_PORT=8920 \
+    STATUS_CONFIG_PATH=/app/instance/config.yaml
+
+ENTRYPOINT ["/app/scripts/docker-entrypoint.sh"]
 
 # Run with gunicorn
-CMD ["gunicorn", "app:app", "--bind", "0.0.0.0:8920", "--workers", "2", "--threads", "4"]
+CMD ["gunicorn", "app:app", "--bind", "0.0.0.0:8920", "--workers", "1", "--threads", "4"]
