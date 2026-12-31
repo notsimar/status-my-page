@@ -9,7 +9,7 @@
 #   Non-interactive         — pass --admin-user/--admin-pass (or env vars) for
 #                             CI/automation; nothing prompts
 #   Upgrade                 — re-running against an existing install dir keeps
-#                             its .env.local and DB untouched by default
+#                             its .env.local, config.yaml and DB untouched
 #
 # Options:
 #   --admin-user USER       Admin username           (env: SP_ADMIN_USER)
@@ -103,7 +103,7 @@ UPGRADE=0
 if [ -f "$INSTALL_DIR/config.yaml" ] && [ -d "$INSTALL_DIR/.venv" ]; then
     UPGRADE=1
     step "Existing installation detected"
-    ok "Upgrade mode — app files will be refreshed; .env.local and instance/ are preserved."
+    ok "Upgrade mode — app files will be refreshed; .env.local, config.yaml and instance/ are preserved."
 fi
 
 step "Creating directories"
@@ -113,9 +113,17 @@ chmod 0750 "$INSTALL_DIR/archives" 2>/dev/null || true
 
 step "Deploying files"
 run_step "copy application files" cp -r \
-      app.py healthcheck.py input_filter.py constants.py config.yaml requirements.txt \
+      app.py healthcheck.py input_filter.py constants.py requirements.txt \
       statuspage/ templates/ static/ tests/ docs/ start.sh stop.sh restart.sh rebuild.sh cleanup.sh install.sh README.md scripts/ lib.sh \
       "$INSTALL_DIR/"
+# config.yaml is live operator state (healthchecks, alerting, settings, admin
+# user), not application code. Seed it on a fresh install and never replace an
+# existing one — an upgrade that overwrites it loses all dashboard config.
+if [ -e "$INSTALL_DIR/config.yaml" ]; then
+    ok "keeping existing config.yaml (upgrade)"
+else
+    run_step "install default config.yaml" cp "$ROOT_DIR/config.yaml" "$INSTALL_DIR/config.yaml"
+fi
 if [ -d "$ROOT_DIR/vendor" ]; then
     cp -r "$ROOT_DIR/vendor" "$INSTALL_DIR/" 2>/dev/null || true
 fi

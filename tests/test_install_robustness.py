@@ -151,3 +151,16 @@ class TestInstallScriptStructure:
 
     def test_deploys_lib_sh(self):
         assert "lib.sh" in self.text.split("Deploying files")[1][:600]
+
+    def test_deploy_never_overwrites_existing_config_yaml(self):
+        """D1: config.yaml is seeded only when absent, never bulk-copied."""
+        block = self.text.split('step "Deploying files"', 1)[1]
+        block = block.split('if [ "$ROOTMODE" -eq 1 ]', 1)[0]
+        m = re.search(
+            r'run_step "copy application files"(.*?)\n\s*"\$INSTALL_DIR/"',
+            block, re.S)
+        assert m, "bulk copy block not found"
+        assert "config.yaml" not in m.group(1), \
+            "config.yaml must not be in the bulk copy list"
+        assert '[ -e "$INSTALL_DIR/config.yaml" ]' in block, \
+            "deploy must guard the config.yaml copy on absence"

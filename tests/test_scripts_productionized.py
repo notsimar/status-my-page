@@ -9,6 +9,7 @@ import shutil
 from pathlib import Path
 
 import pytest
+import yaml
 
 REPO = Path(__file__).resolve().parent.parent
 BASE_ENV = {"PATH": "/usr/bin:/bin:/usr/local/bin", "HOME": "/tmp"}
@@ -115,7 +116,47 @@ class TestInstallUpgrade:
         cfg = (target / "config.yaml").read_text()
         assert "user: newadmin" in cfg
 
-    def test_installed_app_boots_and_logs_in(self, deploy_copy, tmp_path):
+    def test_upgrade_does_not_overwrite_config_yaml(self, deploy_copy, tmp_path):
+        """D1: an upgrade must keep live config and the admin username."""
+        target = tmp_path / "target"
+        r1 = _install(deploy_copy, target,
+                      "--admin-user", "ops", "--admin-pass", "supersecret9")
+        assert r1.returncode == 0, r1.stderr[-500:]
+
+        cfg_path = target / "config.yaml"
+        cfg = yaml.safe_load(cfg_path.read_text())
+        cfg["healthchecks"] = {
+            "API": {"type": "tcp", "host": "example.com", "port": 443}}
+        cfg.setdefault("settings", {})["healthchecks_enabled"] = True
+        cfg.setdefault("_base", {}).setdefault("admin", {})["user"] = "ops"
+        cfg_path.write_text(yaml.safe_dump(cfg, sort_keys=False))
+        before = cfg_path.read_bytes()
+
+        r2 = _install(deploy_copy, target,
+                      "--admin-user", "someoneelse",
+                      "--admin-pass", "differentpass1")
+        assert r2.returncode == 0, r2.stderr[-500:]
+        assert cfg_path.read_bytes() == before, \
+            "upgrade must not overwrite config.yaml"
+        assert "healthchecks" in yaml.safe_load(cfg_path.read_text())
+
+        # The preserved admin username and credentials still log in.
+        r = subprocess.run(
+            [str(target / ".venv" / "bin" / "python"), "-c", f"""
+import sys; sys.path.insert(0, {str(target)!r})
+from dotenv import load_dotenv
+load_dotenv({str(target / '.env.local')!r})
+import app
+c = app.app.test_client()
+r = c.post('/login', json={{'user': 'ops', 'pass': 'supersecret9'}})
+assert r.status_code == 200, r.get_json()
+print('OK')
+"""],
+            capture_output=True, text=True, cwd=str(target), timeout=120,
+            env={"PATH": BASE_ENV["PATH"], "HOME": "/tmp"})
+        assert "OK" in r.stdout, r.stderr[-400:]
+
+    def test_install_app_boots_and_logs_in(self, deploy_copy, tmp_path):
         import os
         target = tmp_path / "target"
         assert _install(deploy_copy, target, "--admin-user", "ops",

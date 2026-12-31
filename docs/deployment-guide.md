@@ -82,9 +82,9 @@ sudo ./install.sh /srv/status-dashboard
 #   (env equivalents: SP_ADMIN_USER, SP_ADMIN_PASS, STATUS_PORT, STATUS_BIND, SP_INSTALL_OVERRIDE_ENV)
 ```
 
-**Upgrade in place** — re-run; it keeps the existing `.env.local` and DB by
-default, and just refreshes the app files. Pass `--force-env` to replace
-credentials.
+**Upgrade in place** — re-run; it keeps the existing `.env.local`,
+`config.yaml` and DB by default, and just refreshes the app files. Pass
+`--force-env` to replace credentials.
 
 ### Options
 
@@ -103,7 +103,9 @@ credentials.
    install path. Non-root: explicitly skips system packages / systemd.
 2. **Deploy files** — copies the app to `<install_path>/` (default
    `~/.local/share/status-page`; any absolute path may be passed; creates
-   `instance/`, `logs/`, `archives/`, `static/logos/`).
+   `instance/`, `logs/`, `archives/`, `static/logos/`). An existing
+   `config.yaml` is never overwritten: the default config is copied only when
+   the install has none.
 3. **Python venv** — creates `.venv` and installs `requirements.txt`
    (`flask`, `gunicorn`, `pyyaml`, `python-dotenv`) from PyPI or the bundled
    `vendor/` wheels.

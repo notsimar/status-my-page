@@ -138,9 +138,9 @@ building with status labels. Uses the shared `_FakeSlack` webhook from
 
 ### Install & Scripts — `tests/test_install_robustness.py` + `tests/test_install_logo.py` + `tests/test_scripts_productionized.py` + `tests/test_dev_setup.py` + `tests/test_dogfood_fixes.py`
 
-- **test_install_robustness.py (19 tests)**: install.sh shell helpers — die/warn/step/ok output routing, `require_cmd` hints, failure captured to err log, pass-hash with `$` chars accepted / truncated hash rejected
+- **test_install_robustness.py (20 tests)**: install.sh shell helpers — die/warn/step/ok output routing, `require_cmd` hints, failure captured to err log, pass-hash with `$` chars accepted / truncated hash rejected, deploy never overwrites an existing `config.yaml`
 - **test_install_logo.py (14 tests)**: `scripts/install_logo.sh` — copies logo + wires config, preserves other sections + non-png extensions, dark/light pair, missing-file and relative-install-dir failures
-- **test_scripts_productionized.py (13 tests)**: deploy-script productionization — dotenv key quoting, upgrade preserves / `--force-env` replaces credentials, `--help` exit 0, ci-mode env credentials, installed app boots and logs in
+- **test_scripts_productionized.py (14 tests)**: deploy-script productionization — dotenv key quoting, upgrade preserves credentials and `config.yaml` / `--force-env` replaces credentials, `--help` exit 0, ci-mode env credentials, installed app boots and logs in
 - **test_dev_setup.py (8 tests)**: dev-setup.sh prompts — defaults on blank input, password-mismatch re-prompt, password kept when declined, hash single-quoted, `.env.local` 0600, values survive `bash source`
 - **test_dogfood_fixes.py (13 tests)**: regressions found by dogfooding — healthchecks-disabled endpoints return JSON (not 500/409-HTML), notes 2000-char limit enforced + constants agree, missing-id JSON errors, lockout messages carry real remaining time and client IP
 
@@ -399,7 +399,7 @@ python -m pytest tests/ -v
 
 The structural suite is deliberately **brittle** because it should fail if a guard's logic changes — the condition truth table will no longer match expected outputs. This is intentional: any regression in security guards or restoration logic must surface as a test failure.
 
-**Test suite size: 808 tests** (measured 2026-12-31, Python 3.14.4). Per-module
+**Test suite size: 810 tests** (measured 2026-12-31, Python 3.14.4). Per-module
 coverage below was measured the same day with `pytest-cov` over source only
 (`--cov=app --cov=constants --cov=input_filter --cov=healthcheck --cov=statuspage`);
 total statement coverage is **89%**:

@@ -261,12 +261,12 @@ Automated, interactive deployment wizard for turning a bare Linux server into a 
 
 - **Interactive** (default) — prompts for admin credentials.
 - **Non-interactive** — pass `--admin-user` + `--admin-pass` (or the env vars) for CI/automation; nothing prompts.
-- **Upgrade** — re-running against an existing install dir keeps its `.env.local` and DB untouched by default (`--force-env` overrides).
+- **Upgrade** — re-running against an existing install dir keeps its `.env.local`, `config.yaml` and DB untouched by default (`--force-env` overrides the env file).
 
 ### What it does
 
 1. Validates the install path (absolute, no `..`), then preflights for `python3` ≥ 3.9.
-2. Copies the app files and creates `.venv`, installing `requirements.txt` from `vendor/` wheels first (`--no-index --find-links`) and falling back to PyPI.
+2. Copies the app files (keeping an existing `config.yaml`; the default is copied only when absent) and creates `.venv`, installing `requirements.txt` from `vendor/` wheels first (`--no-index --find-links`) and falling back to PyPI.
 3. Writes `.env.local` (mode `0600`) with `STATUS_ADMIN_PASS_HASH` and a generated `STATUS_SECRET_KEY`; values are single-quoted so `$` in a scrypt hash survives sourcing.
 4. Seeds the SQLite database via `init_db()`.
 5. In root mode only, installs and enables `status-page.service` with hardening (`NoNewPrivileges`, `ProtectSystem`, `ProtectHome`, `PrivateTmp`, explicit `ReadWritePaths`). Non-root mode prints the `./start.sh` command instead.
