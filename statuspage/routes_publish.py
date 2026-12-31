@@ -91,3 +91,14 @@ def api_publish_preview():
     )
     resp.headers["Cache-Control"] = "no-store"
     return resp
+
+
+def register(app):
+    app.add_url_rule("/api/publish", "api_publish_status",
+                     api_publish_status, methods=["GET"])
+    app.add_url_rule("/api/publish/now", "api_publish_now",
+                     api_publish_now, methods=["POST"])
+    app.add_url_rule("/api/publish/pause", "api_publish_pause",
+                     api_publish_pause, methods=["POST"])
+    app.add_url_rule("/api/publish/preview", "api_publish_preview",
+                     api_publish_preview, methods=["GET"])

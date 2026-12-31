@@ -32,6 +32,28 @@
         .status-row:not(.show-notes) .static-notes {
             display: none;
         }
+        .group-header {
+            display: flex;
+            align-items: baseline;
+            gap: 0.75rem;
+            margin: 1.25rem 0 0.5rem;
+            flex-wrap: wrap;
+        }
+        .group-name { font-size: 1.05rem; margin: 0; }
+        .group-owner { color: var(--text-muted); font-size: 0.85rem; }
+        .group-contact { color: var(--text-muted); font-size: 0.85rem; }
+        .maintenance-row .status-name { opacity: 0.85; }
+        .maintenance-note { color: var(--text-muted); font-size: 0.8rem; }
+        .incidents-section, .maintenance-section { margin-top: 1.5rem; }
+        .incident-card {
+            border: 1px solid rgba(255,255,255,0.12);
+            border-radius: 8px;
+            padding: 0.9rem 1rem;
+            margin-bottom: 0.75rem;
+        }
+        .incident-status { font-size: 0.8rem; font-weight: 600; text-transform: uppercase; }
+        .incident-updates { margin: 0.5rem 0 0; padding-left: 1.1rem; font-size: 0.9rem; }
+        .incident-updates time { color: var(--text-muted); font-size: 0.8rem; }
         .top-bar-placeholder {
             width: 95px;
             flex-shrink: 0;
@@ -76,9 +98,43 @@
             <div class="overall-badge {{ overall.css_class }}">{{ overall.text }}</div>
         </header>
 
+        {% if maintenance %}
+        <section class="maintenance-section" id="maintenanceSection">
+            <h2>Planned maintenance</h2>
+            {% for window in maintenance %}
+            <div class="incident-card maintenance-card" data-state="{{ window.state }}">
+                <div><strong>{{ window.title }}</strong>
+                    <span class="incident-status">{{ window.state }}</span></div>
+                <div>{{ window.starts_at }} &rarr; {{ window.ends_at }}</div>
+                {% if window.description %}<p>{{ window.description }}</p>{% endif %}
+                {% if window.affected_services %}<div>Affected: {{ window.affected_services | join(', ') }}</div>{% endif %}
+            </div>
+            {% endfor %}
+        </section>
+        {% endif %}
+
         <div class="status-list">
 {% include "static_fragment.html" %}
         </div>
+
+        {% if incidents %}
+        <section class="incidents-section" id="incidentsSection">
+            <h2>Incidents</h2>
+            {% for incident in incidents %}
+            <article class="incident-card" data-status="{{ incident.status }}">
+                <div><strong>{{ incident.title }}</strong>
+                    <span class="incident-status">{{ incident.status_label }}</span></div>
+                {% if incident.affected_services %}<div>Affected: {{ incident.affected_services | join(', ') }}</div>{% endif %}
+                {% if incident.next_update_at %}<div>Next update: {{ incident.next_update_at }}</div>{% endif %}
+                <ol class="incident-updates">
+                {% for update in incident.updates %}
+                    <li><time>{{ update.created_at }}</time> {{ update.body }}</li>
+                {% endfor %}
+                </ol>
+            </article>
+            {% endfor %}
+        </section>
+        {% endif %}
 
         <div class="static-footer">
             <span id="asOf" data-generated-iso="{{ generated_iso }}" data-stale-after="{{ stale_after_seconds }}" data-reload-after="{{ reload_seconds }}">Generated: {{ generated_at }}</span>

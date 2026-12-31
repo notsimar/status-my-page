@@ -209,10 +209,75 @@ def _migration_v2(db: sqlite3.Connection) -> None:
     db.commit()
 
 
+def _migration_v3(db: sqlite3.Connection) -> None:
+    """Phase 2 content: incidents, maintenance, update templates, service groups."""
+    db.execute(
+        """CREATE TABLE IF NOT EXISTS incidents (
+            id                INTEGER PRIMARY KEY AUTOINCREMENT,
+            title             TEXT NOT NULL,
+            status            TEXT NOT NULL DEFAULT 'investigating',
+            affected_services TEXT NOT NULL DEFAULT '[]',
+            next_update_at    TEXT NOT NULL DEFAULT '',
+            created_at        TEXT NOT NULL,
+            updated_at        TEXT NOT NULL,
+            resolved_at       TEXT NOT NULL DEFAULT ''
+        )"""
+    )
+    db.execute(
+        """CREATE TABLE IF NOT EXISTS incident_updates (
+            id          INTEGER PRIMARY KEY AUTOINCREMENT,
+            incident_id INTEGER NOT NULL REFERENCES incidents(id),
+            body        TEXT NOT NULL,
+            status      TEXT NOT NULL DEFAULT '',
+            created_at  TEXT NOT NULL
+        )"""
+    )
+    db.execute(
+        "CREATE INDEX IF NOT EXISTS idx_incident_updates_incident "
+        "ON incident_updates (incident_id, id)"
+    )
+    db.execute(
+        """CREATE TABLE IF NOT EXISTS maintenance_windows (
+            id                INTEGER PRIMARY KEY AUTOINCREMENT,
+            title             TEXT NOT NULL,
+            description       TEXT NOT NULL DEFAULT '',
+            starts_at         TEXT NOT NULL,
+            ends_at           TEXT NOT NULL,
+            affected_services TEXT NOT NULL DEFAULT '[]',
+            created_at        TEXT NOT NULL,
+            updated_at        TEXT NOT NULL
+        )"""
+    )
+    db.execute(
+        """CREATE TABLE IF NOT EXISTS update_templates (
+            id         INTEGER PRIMARY KEY AUTOINCREMENT,
+            name       TEXT NOT NULL UNIQUE,
+            body       TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        )"""
+    )
+    db.execute(
+        """CREATE TABLE IF NOT EXISTS service_groups (
+            id          INTEGER PRIMARY KEY AUTOINCREMENT,
+            name        TEXT NOT NULL UNIQUE,
+            position    INTEGER NOT NULL DEFAULT 0,
+            owner       TEXT NOT NULL DEFAULT '',
+            contact_url TEXT NOT NULL DEFAULT ''
+        )"""
+    )
+    try:
+        db.execute("ALTER TABLE status_items ADD COLUMN group_name TEXT NOT NULL DEFAULT ''")
+    except sqlite3.OperationalError:
+        pass  # column already exists
+    db.commit()
+
+
 # (version, label, apply). Append new steps; never edit a shipped one.
 MIGRATIONS: list[tuple[int, str, Callable[[sqlite3.Connection], None]]] = [
     (1, "baseline schema including outboxes and rate limits", _migration_v1),
     (2, "publisher state table", _migration_v2),
+    (3, "incidents, maintenance, templates, service groups", _migration_v3),
 ]
 SCHEMA_VERSION = MIGRATIONS[-1][0]
 

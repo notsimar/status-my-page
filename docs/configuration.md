@@ -150,6 +150,27 @@ publishing:
   the first failure and one recovery notice when publishing succeeds again.
 - `STATUS_DISABLE_PUBLISHER=1` disables the background loop (dev/tests).
 
+#### `announcements` (optional)
+
+Distribution list/channel for incident and maintenance announcements (Phase 2
+C5). One message per update is queued in the existing `notification_outbox`
+(`announce_webhook` / `announce_email`) and delivered by the same drainer.
+
+```yaml
+announcements:
+  enabled: false
+  page_url: "https://status.example.com/"   # linked from every announcement
+  webhook_url: ""                           # http(s) endpoint for announcement JSON
+  email_recipients: []                      # distribution list (uses notifications.email.relay SMTP settings)
+```
+
+- Email announcements reuse the `notifications.email.relay` host/port/security/
+  credentials/from address; only the recipient list is separate here.
+- The event payload includes `event: incident_update|maintenance_update`,
+  title, status/verb, affected services, update text, next-update/window times,
+  `page_url`, `occurred`. Mentioned in `GET/POST /api/announcements` (admin).
+- Disabled by default; nothing is queued while `enabled: false`.
+
 
 #### `healthchecks` (optional)
 - **Type:** Dictionary keyed by **check name** (not by service — see below)
@@ -428,9 +449,9 @@ load side lives in `statuspage/config.py`:
 3. If the section must be editable at runtime, add a `_save_<section>()`
    function that calls `_migrate_config_section()` +
    `_write_config_atomic()` (backup rotation included), and wire it to an admin
-   API route in `statuspage/routes.py`.
+   API route in `statuspage/routes_notifications.py` (webhook/email/announcements) or `statuspage/routes_admin.py` (Slack/settings).
 4. Filter secrets from any config data that is ever exposed publicly
-   (`_base.admin`, webhook URLs — see the redaction helpers in `routes.py`).
+   (`_base.admin`, webhook URLs — see the redaction helpers in `routes_admin.py`/`routes_notifications.py`).
 
 ### Changing DB Schema
 
@@ -458,7 +479,7 @@ def _migration_v2(db):
     db.execute("CREATE TABLE IF NOT EXISTS incidents (...)")
     db.commit()
 
-MIGRATIONS.append((2, "incidents", _migration_v2))
+MIGRATIONS.append((len(MIGRATIONS) + 1, "label", _migration_fn))
 ```
 
 Tests live in `tests/test_db_migrations.py` (old-schema DB, idempotency,

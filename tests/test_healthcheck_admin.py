@@ -136,67 +136,67 @@ class TestHealthcheckValidationHelpers:
     """
 
     def test_clean_healthy_codes_valid(self, admin):
-        from statuspage.routes import _clean_healthy_codes
+        from statuspage.routes_healthcheck import _clean_healthy_codes
         codes, err = _clean_healthy_codes([200, 204])
         assert err is None and codes == [200, 204]
 
     def test_clean_healthy_codes_drops_out_of_range(self, admin):
-        from statuspage.routes import _clean_healthy_codes
+        from statuspage.routes_healthcheck import _clean_healthy_codes
         codes, err = _clean_healthy_codes([80, 200, 600, "x"])
         assert err is None and codes == [200]
 
     def test_clean_healthy_codes_rejects_non_list(self, admin):
-        from statuspage.routes import _clean_healthy_codes
+        from statuspage.routes_healthcheck import _clean_healthy_codes
         codes, err = _clean_healthy_codes("200")
         assert codes is None and err == "healthy_codes must be an array"
 
     def test_clean_healthy_codes_absent(self, admin):
-        from statuspage.routes import _clean_healthy_codes
+        from statuspage.routes_healthcheck import _clean_healthy_codes
         codes, err = _clean_healthy_codes(None)
         assert codes is None and err is None
 
     def test_validate_url_ok(self, admin):
-        from statuspage.routes import _validate_url
+        from statuspage.routes_healthcheck import _validate_url
         url, err = _validate_url("https://example.com/health")
         assert err is None and url == "https://example.com/health"
 
     def test_validate_url_file_scheme(self, admin):
-        from statuspage.routes import _validate_url
+        from statuspage.routes_healthcheck import _validate_url
         url, err = _validate_url("file:///etc/passwd")
         assert url is None and err == "url must be http:// or https:// with a valid hostname"
 
     def test_validate_url_empty(self, admin):
-        from statuspage.routes import _validate_url
+        from statuspage.routes_healthcheck import _validate_url
         url, err = _validate_url("")
         assert url is None and err == "url is required for curl/soap type"
 
     def test_validate_host_ok(self, admin):
-        from statuspage.routes import _validate_host
+        from statuspage.routes_healthcheck import _validate_host
         host, err = _validate_host("10.0.0.1")
         assert err is None and host == "10.0.0.1"
 
     def test_validate_host_option_injection(self, admin):
-        from statuspage.routes import _validate_host
+        from statuspage.routes_healthcheck import _validate_host
         host, err = _validate_host("-c")
         assert host is None and err == "invalid host"
 
     def test_validate_host_shell_injection(self, admin):
-        from statuspage.routes import _validate_host
+        from statuspage.routes_healthcheck import _validate_host
         host, err = _validate_host("127.0.0.1; id")
         assert host is None and err == "invalid host"
 
     def test_numeric_bounds_ok(self, admin):
-        from statuspage.routes import _validate_numeric_fields
+        from statuspage.routes_healthcheck import _validate_numeric_fields
         fields, err = _validate_numeric_fields({"interval": 30, "timeout": 5, "retries": 3})
         assert err is None and fields == {"interval": 30, "timeout": 5, "retries": 3}
 
     def test_numeric_bounds_out_of_range(self, admin):
-        from statuspage.routes import _validate_numeric_fields
+        from statuspage.routes_healthcheck import _validate_numeric_fields
         fields, err = _validate_numeric_fields({"interval": 99999})
         assert fields == {} and err == "interval must be between 1 and 3600"
 
     def test_numeric_bool_rejected(self, admin):
-        from statuspage.routes import _validate_numeric_fields
+        from statuspage.routes_healthcheck import _validate_numeric_fields
         _, err = _validate_numeric_fields({"timeout": True})
         assert err == "timeout must be an integer"
 

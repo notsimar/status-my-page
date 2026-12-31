@@ -1,6 +1,6 @@
 # status-my-page — Roadmap
 
-**Date:** 2026-12-31 · **Baseline commit:** `9f49706` (main) · **Current:** `363976f` · **Version:** 3.2
+**Date:** 2026-12-31 · **Baseline commit:** `9f49706` (main) · **Current:** Phase 2 (committed 2026-12-31, after `498aaff`) · **Version:** 3.3
 
 > Supersedes v2.1. That version planned a public, Statuspage-style product.
 > This one plans the product actually wanted: **a standalone admin dashboard
@@ -56,9 +56,11 @@ Measured at the baseline (`9f49706`): `scripts/validate.sh` 22/22, 808 tests,
 present**: it tests a fresh checkout, not upgrades, multiple workers or a
 proxied deployment.
 
-Measured after Phase 1 (`363976f`): `scripts/validate.sh` 22/22, 904 tests,
-87% coverage, 34 routes, CI workflow on Python 3.10–3.14, tree clean and synced
-at tag/branch head.
+Measured after Phase 1 (`363976f`, tag `v1.3.0`): `scripts/validate.sh` 22/22,
+904 tests, 87% coverage, 34 routes, CI workflow on Python 3.10–3.14.
+
+Measured after Phase 2 (committed 2026-12-31): 930 tests, 85% coverage,
+54 routes across 8 route modules (none over 500 lines), DB schema v3.
 
 ## 3. At a glance
 
@@ -148,12 +150,12 @@ on it, and when to look again.
 
 | # | Item | Scope | Acceptance | Size |
 |---|---|---|---|---|
-| **C0** | **Split `routes.py`** [E1] | 890 lines; this phase adds the most endpoints. Per-module `register(app)`. A module lands only in the commit that wires it | Identical URL map before and after; no route file over 500 lines | M |
-| **C1** | **Incidents** [F1] | Investigating → Identified → Monitoring → Resolved, timestamped updates, affected services, next-update time | Opening, updating and resolving each publish; recent incidents stay on the page | L |
-| **C2** | **Planned maintenance** [F2, part of F13] | Scheduled windows, a maintenance state, alerts suppressed for affected services | Announced ahead, starts and ends itself, survives a restart | M |
-| **C3** | **Templates** [F3] | Reusable update text, editable before posting | Selecting one fills the form and publishes nothing | S |
-| **C4** | **Service groups** [F11] | Sections by team, site or system, with owner and contact link | Same grouping in dashboard and page | M |
-| **C5** | **Announce to a list** | Send incident and maintenance updates to a configured distribution list or channel, linking to the published page | One message per update, through the existing outbox | S |
+| **C0** | ~~**Split `routes.py`**~~ **Done 2026-12-31** (`routes_public.py`, `routes_admin.py`, `routes_healthcheck.py`, `routes_metrics.py`, `routes_notifications.py`, `routes_static.py`, `routes_publish.py` + Phase 2 modules; per-module `register(app)`; `routes.py` deleted; pinned by `test_phase2.py::TestC0RouteSplit`) | 890 lines; this phase adds the most endpoints. Per-module `register(app)`. A module lands only in the commit that wires it | Identical URL map before and after; no route file over 500 lines | M |
+| **C1** | ~~**Incidents**~~ **Done 2026-12-31** (`incidents.py`, `routes_incidents.py`, DB migration v3; pinned by `test_phase2.py::TestC1Incidents` + `test_phase2_mc_dc.py::Test_D_inc_status`) | Investigating → Identified → Monitoring → Resolved, timestamped updates, affected services, next-update time | Opening, updating and resolving each publish; recent incidents stay on the page | L |
+| **C2** | ~~**Planned maintenance**~~ **Done 2026-12-31** (`maintenance.py`, `routes_maintenance.py`; state derived from clock; alert suppression in `notify.py` + `slack.py`; pinned by `test_phase2.py::TestC2Maintenance` + `Test_D_mnt_state`/`Test_D_maint_item`) | Scheduled windows, a maintenance state, alerts suppressed for affected services | Announced ahead, starts and ends itself, survives a restart | M |
+| **C3** | ~~**Templates**~~ **Done 2026-12-31** (`update_templates.py`, `routes_templates.py`, admin form + template picker in `phase2.js`; pinned by `test_phase2.py::TestC3Templates`) | Reusable update text, editable before posting | Selecting one fills the form and publishes nothing | S |
+| **C4** | ~~**Service groups**~~ **Done 2026-12-31** (`groups.py`, `routes_groups.py`, `status_items.group_name`, shared `grouped_items()` used by dashboard and static page; pinned by `test_phase2.py::TestC4ServiceGroups`) | Sections by team, site or system, with owner and contact link | Same grouping in dashboard and page | M |
+| **C5** | ~~**Announce to a list**~~ **Done 2026-12-31** (`announcements.py`, `/api/announcements`, outbox channels `announce_webhook`/`announce_email`, SMTP relay shared with notifications; pinned by `test_phase2.py::TestC5Announcements` + `Test_D_ann_enqueue`) | Send incident and maintenance updates to a configured distribution list or channel, linking to the published page | One message per update, through the existing outbox | S |
 
 C5 replaces self-service subscribers [F7]: an internal audience already has
 distribution lists, so double opt-in and unsubscribe handling are unnecessary.

@@ -32,3 +32,8 @@ def api_export_static():
         resp.headers["Content-Disposition"] = 'attachment; filename="status.html"'
     resp.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
     return resp
+
+
+def register(app):
+    app.add_url_rule("/api/export/static", "api_export_static",
+                     api_export_static, methods=["GET", "POST"])

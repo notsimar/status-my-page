@@ -58,32 +58,83 @@ def _overall_badge(items: list[dict]) -> dict:
 
 
 # The only row fields allowed to leave the dashboard for viewers (P2
-# allowlist). Anything not listed here — internal notes, healthcheck targets,
-# webhook URLs, history — can never reach the snapshot or the static HTML.
-VIEWER_ITEM_FIELDS = ("id", "name", "status", "label", "notes", "show_notes")
+# allowlist, extended by Phase 2 for groups/maintenance). Anything not listed
+# here — internal notes, healthcheck targets, webhook URLs, history — can
+# never reach the snapshot or the static HTML.
+VIEWER_ITEM_FIELDS = (
+    "id", "name", "status", "label", "notes", "show_notes",
+    "group_name", "maintenance", "maintenance_title",
+)
+
+# Viewer-facing incident fields (C1). Updates expose only body + timestamp.
+VIEWER_INCIDENT_FIELDS = (
+    "id", "title", "status", "status_label", "affected_services",
+    "next_update_at", "created_at", "updated_at", "resolved_at",
+)
+# Viewer-facing maintenance fields (C2).
+VIEWER_MAINTENANCE_FIELDS = (
+    "id", "title", "description", "starts_at", "ends_at",
+    "affected_services", "state",
+)
 
 
-def viewer_item(item) -> dict:
+def viewer_item(item, active_maintenance=None, now=None) -> dict:
     """Project one status row onto the viewer allowlist.
 
     A note on a green service is internal: the page hides it with CSS but it
     must not be in the HTML source either, so its notes are dropped here and
     ``show_notes`` is False. Notes on degraded/red services are the published
     ones. No other column or extra key is copied.
+
+    During an active maintenance window covering the service, the row is
+    shown in the maintenance state with the window title.
     """
     status = item["status"]
     has_notes_key = hasattr(item, "keys") and "notes" in item.keys()
     notes = ((item["notes"] or "").strip() if has_notes_key else "")
     published = status != "green" and bool(notes)
+    group_name = ""
+    if has_notes_key and "group_name" in item.keys():
+        group_name = item["group_name"] or ""
+    win = None
+    if active_maintenance:
+        try:
+            for window in active_maintenance:
+                if (window.get("state") == "active"
+                        and item["name"] in window.get("affected_services", [])):
+                    win = window
+                    break
+        except Exception:
+            win = None
     row = {
         "id": item["id"],
         "name": item["name"],
         "status": status,
-        "label": STATUS_LABELS.get(status, "Outage"),
+        "label": "Maintenance" if win else STATUS_LABELS.get(status, "Outage"),
         "notes": notes if published else "",
         "show_notes": published,
+        "group_name": group_name,
+        "maintenance": bool(win),
+        "maintenance_title": win["title"] if win else "",
     }
     return {k: row[k] for k in VIEWER_ITEM_FIELDS}
+
+
+def viewer_incident(incident: dict) -> dict:
+    """Project an incident (with updates) onto the viewer allowlist."""
+    out = {k: incident.get(k) for k in VIEWER_INCIDENT_FIELDS}
+    out["affected_services"] = list(incident.get("affected_services") or [])
+    out["updates"] = [
+        {"body": str(u.get("body") or ""), "created_at": u.get("created_at") or ""}
+        for u in (incident.get("updates") or [])
+    ]
+    return out
+
+
+def viewer_maintenance(window: dict) -> dict:
+    out = {k: window.get(k) for k in VIEWER_MAINTENANCE_FIELDS}
+    out["affected_services"] = list(window.get("affected_services") or [])
+    return out
 
 
 def build_snapshot_from_live(generated_at: str | None = None,
@@ -107,7 +158,17 @@ def build_snapshot_from_live(generated_at: str | None = None,
         if reload_seconds is None:
             reload_seconds = pcfg.get("reload_seconds", 60)
 
-    items = [viewer_item(it) for it in get_all_status_items()]
+    from statuspage import groups as groups_mod
+    from statuspage import incidents as incidents_mod
+    from statuspage import maintenance as maintenance_mod
+
+    now_dt = dt.datetime.now(dt.timezone.utc)
+    windows = [viewer_maintenance(w) for w in
+               maintenance_mod.active_and_upcoming(now_dt)]
+    items = [viewer_item(it, windows, now_dt) for it in get_all_status_items()]
+    incident_rows = [viewer_incident(i) for i in
+                     incidents_mod.list_recent_incidents(limit=10)]
+    groups = groups_mod.grouped_items(items)
 
     static_dir = Path(current_app.root_path) / "static"
     css_path = static_dir / "css" / "style.css"
@@ -124,6 +185,9 @@ def build_snapshot_from_live(generated_at: str | None = None,
     return {
         "title": get_page_title(),
         "items": items,
+        "groups": groups,
+        "incidents": incident_rows,
+        "maintenance": windows,
         "overall": _overall_badge(items),
         "css": css_content,
         "logo_b64": logo_b64,
@@ -138,9 +202,16 @@ def build_snapshot_from_live(generated_at: str | None = None,
 def render_static_page(snapshot: dict) -> str:
     """Render ``snapshot`` to standalone HTML. Pure: no I/O, no clock."""
     template = _environment().get_template("static_page.html")
+    items = snapshot["items"]
+    groups = snapshot.get("groups")
+    if not groups:
+        groups = [{"name": "", "owner": "", "contact_url": "", "items": items}]
     return template.render(
         title=snapshot["title"],
-        items=snapshot["items"],
+        items=items,
+        groups=groups,
+        incidents=snapshot.get("incidents") or [],
+        maintenance=snapshot.get("maintenance") or [],
         overall=snapshot["overall"],
         css=snapshot["css"],
         logo_b64=snapshot.get("logo_b64", ""),

@@ -305,8 +305,15 @@ def enqueue(channel: str, event: dict, occurred: str | None = None) -> None:
 
 def enqueue_status_change(item_name: str, old_status: str, new_status: str,
                           occurred: str | None = None) -> None:
-    """Fan a status change out to every enabled channel."""
+    """Fan a status change out to every enabled channel.
+
+    Suppressed while an active planned-maintenance window covers the service
+    (C2) so maintenance work does not page anyone.
+    """
     if old_status == new_status:
+        return
+    from statuspage.maintenance import is_service_suppressed
+    if is_service_suppressed(item_name):
         return
     conf = get_config()
     wh_on = conf["webhook"]["enabled"] and conf["webhook"]["url"]
@@ -375,7 +382,41 @@ def send_webhook(url: str, event: dict, secret: str = "") -> tuple[bool, str]:
 
 
 def render_email(event: dict, page_url: str = "") -> tuple[str, str]:
-    """Build (subject, plain-text body) for a status-change event."""
+    """Build (subject, plain-text body) for a status or announcement event."""
+    kind = event.get("event")
+    if kind in ("incident_update", "maintenance_update"):
+        title = _clean_str(event.get("title"), 128)
+        status = _clean_str(
+            event.get("status") or event.get("verb"), 64)
+        subject = _clean_str(
+            f"[Status] {title}: {status}", NOTIFY_MAX_SUBJECT_LEN)
+        lines = [
+            f"Title:    {title}",
+            f"Status:   {status}",
+        ]
+        affected = event.get("affected_services") or []
+        if affected:
+            lines.append("Affected: " + ", ".join(
+                _clean_str(a, 128) for a in affected[:20]))
+        body = event.get("body")
+        if body:
+            lines.append("")
+            lines.append(_clean_str(body, 1000))
+        if event.get("next_update_at"):
+            lines.append("")
+            lines.append("Next update: " + _clean_str(
+                event.get("next_update_at"), 64))
+        if event.get("starts_at") or event.get("ends_at"):
+            lines.append("Window:   " + _clean_str(
+                f"{event.get('starts_at', '')} -> {event.get('ends_at', '')}",
+                128))
+        link = event.get("page_url") or page_url
+        if link:
+            lines.append(f"Page:     {_clean_str(link, 512)}")
+        lines.append("")
+        lines.append("Sent by status-my-page.")
+        return subject, "\n".join(lines)
+
     service = _clean_str(event.get("service"), 128)
     new_label = _clean_str(event.get("new_label") or event.get("new_status"), 64)
     old_label = _clean_str(event.get("old_label") or event.get("old_status"), 64)
@@ -489,6 +530,26 @@ def flush(limit: int = 50, page_url: str = "") -> dict:
                         ok, err = send_email(conf["email"]["relay"],
                                              conf["email"]["recipients"], event,
                                              page_url)
+                elif row["channel"] == "announce_webhook":
+                    from statuspage import announcements as ann_mod
+                    aconf = ann_mod.get_config()
+                    if not (aconf["enabled"] and aconf["webhook_url"]):
+                        ok, err = False, "announcements webhook disabled"
+                    else:
+                        ok, err = send_webhook(aconf["webhook_url"], event)
+                elif row["channel"] == "announce_email":
+                    from statuspage import announcements as ann_mod
+                    aconf = ann_mod.get_config()
+                    relay = conf["email"]["relay"]
+                    if not aconf["enabled"]:
+                        ok, err = False, "announcements disabled"
+                    elif not (relay["host"] and relay["from_addr"]):
+                        ok, err = False, "SMTP relay not configured"
+                    elif not aconf["email_recipients"]:
+                        ok, err = False, "no announcement recipients"
+                    else:
+                        ok, err = send_email(relay, aconf["email_recipients"],
+                                             event, aconf["page_url"])
                 else:
                     ok, err = False, f"unknown channel {row['channel']!r}"
 

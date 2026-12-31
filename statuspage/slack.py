@@ -110,6 +110,9 @@ def enqueue_status_change(item_name: str, old_status: str, new_status: str,
                           occurred: str | None = None) -> None:
     """Queue one transition. Never raises; silently no-ops when disabled."""
     try:
+        from statuspage.maintenance import is_service_suppressed
+        if is_service_suppressed(item_name):
+            return
         conf = get_slack_config()
         if not conf["enabled"] or not conf["webhook_url"]:
             return

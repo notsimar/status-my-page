@@ -261,7 +261,8 @@ def save_state(**fields) -> None:
 # ── Snapshot / fingerprint ──────────────────────────────────────────
 
 _FINGERPRINT_KEYS = ("title", "items", "overall", "css", "logo_b64",
-                     "logo_mime", "stale_after_seconds", "reload_seconds")
+                     "logo_mime", "stale_after_seconds", "reload_seconds",
+                     "groups", "incidents", "maintenance")
 
 
 def content_fingerprint(snapshot: dict) -> str:

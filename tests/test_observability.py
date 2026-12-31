@@ -200,7 +200,7 @@ class TestErrorEnvelopes:
         assert r.get_json() == {"ok": True}
 
     def test_contract_url_map_unchanged(self, A):
-        assert len(list(A.app.url_map.iter_rules())) == 34
+        assert len(list(A.app.url_map.iter_rules())) == 54
 
 
 # ── O6: rotation ───────────────────────────────────────────────────

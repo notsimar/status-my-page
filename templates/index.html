@@ -26,26 +26,70 @@
             <div class="overall-badge" id="overallBadge"></div>
         </header>
 
+        {% if maintenance %}
+        <section class="maintenance-section" id="maintenanceSection">
+            {% for window in maintenance %}
+            <div class="incident-card maintenance-card" data-state="{{ window.state }}">
+                <strong>{{ window.title }}</strong>
+                <span class="incident-status">{{ window.state }}</span>
+                <span>{{ window.starts_at }} &rarr; {{ window.ends_at }}</span>
+                {% if window.affected_services %}<span>Affected: {{ window.affected_services | join(', ') }}</span>{% endif %}
+            </div>
+            {% endfor %}
+        </section>
+        {% endif %}
+
         <div class="status-list" id="statusList">
-            {% for item in items %}
-            <div class="status-row" data-id="{{ item.id }}">
-                <div class="drag-handle" title="Drag to reorder">⠿</div>
-                <div class="status-main">
-                    <span class="status-dot {{ item.status }}"></span>
-                    <span class="status-name">{{ item.name }}</span>
-                    <span class="status-label {{ item.status }}">
-                        {% if item.status == 'green' %}Operational{% elif item.status == 'degraded' %}Degraded{% else %}Outage{% endif %}
-                    </span>
+            {% for group in groups %}
+            <div class="service-group" data-group="{{ group.name }}">
+                {% if group.name %}
+                <div class="group-header">
+                    <h2 class="group-name">{{ group.name }}</h2>
+                    {% if group.owner %}<span class="group-owner">Owner: {{ group.owner }}</span>{% endif %}
+                    {% if group.contact_url %}<a class="group-contact" href="{{ group.contact_url }}" rel="noopener">Contact</a>{% endif %}
                 </div>
-                <textarea class="notes-input" placeholder="Add status notes…" maxlength="2000" data-id="{{ item.id }}" spellcheck="true">{{ item.notes }}</textarea>
-                {% if history_enabled %}
-                <button class="btn-history" title="View history" data-id="{{ item.id }}">🕙</button>
                 {% endif %}
-                <button class="btn-history-clear" title="Clear history for this service (admin)" data-id="{{ item.id }}">🧹</button>
-                <button class="btn-delete" title="Delete this item" data-id="{{ item.id }}">✕</button>
+                {% for item in group['items'] %}
+                <div class="status-row{% if item.maintenance %} maintenance-row{% endif %}" data-id="{{ item.id }}">
+                    <div class="drag-handle" title="Drag to reorder">⠿</div>
+                    <div class="status-main">
+                        <span class="status-dot {{ item.status }}{% if item.maintenance %} maintenance{% endif %}"></span>
+                        <span class="status-name">{{ item.name }}</span>
+                        <span class="status-label {{ item.status }}{% if item.maintenance %} maintenance{% endif %}">
+                            {% if item.maintenance %}Maintenance{% elif item.status == 'green' %}Operational{% elif item.status == 'degraded' %}Degraded{% else %}Outage{% endif %}
+                        </span>
+                        {% if item.maintenance and item.maintenance_title %}<span class="maintenance-note">{{ item.maintenance_title }}</span>{% endif %}
+                    </div>
+                    <textarea class="notes-input" placeholder="Add status notes…" maxlength="2000" data-id="{{ item.id }}" spellcheck="true">{{ item.notes }}</textarea>
+                    {% if history_enabled %}
+                    <button class="btn-history" title="View history" data-id="{{ item.id }}">🕙</button>
+                    {% endif %}
+                    <button class="btn-history-clear" title="Clear history for this service (admin)" data-id="{{ item.id }}">🧹</button>
+                    <button class="btn-delete" title="Delete this item" data-id="{{ item.id }}">✕</button>
+                </div>
+                {% endfor %}
             </div>
             {% endfor %}
         </div>
+
+        {% if incidents %}
+        <section class="incidents-section" id="incidentsSection">
+            <h2>Incidents</h2>
+            {% for incident in incidents %}
+            <article class="incident-card" data-status="{{ incident.status }}">
+                <strong>{{ incident.title }}</strong>
+                <span class="incident-status">{{ incident.status_label }}</span>
+                {% if incident.affected_services %}<div>Affected: {{ incident.affected_services | join(', ') }}</div>{% endif %}
+                {% if incident.next_update_at %}<div>Next update: {{ incident.next_update_at }}</div>{% endif %}
+                <ol class="incident-updates">
+                {% for update in incident.updates %}
+                    <li><time>{{ update.created_at }}</time> {{ update.body }}</li>
+                {% endfor %}
+                </ol>
+            </article>
+            {% endfor %}
+        </section>
+        {% endif %}
 
     {% if session_admin %}
     <div class="admin-footer">
@@ -387,6 +431,82 @@
         </div>
     </div>
 
+    {% if session_admin %}
+    <!-- Incidents / Maintenance / Templates / Groups (Phase 2) -->
+    <div class="admin-section" id="incidentsAdmin">
+        <h2 class="admin-section-title">Incidents</h2>
+        <form id="incidentCreateForm" class="phase2-form">
+            <input type="text" id="incidentTitle" placeholder="Incident title…" maxlength="200" required>
+            <select id="incidentStatus">
+                <option value="investigating">Investigating</option>
+                <option value="identified">Identified</option>
+                <option value="monitoring">Monitoring</option>
+                <option value="resolved">Resolved</option>
+            </select>
+            <input type="text" id="incidentAffected" placeholder="Affected services (comma-separated)">
+            <input type="text" id="incidentNextUpdate" placeholder="Next update (ISO time, optional)">
+            <button type="submit" class="btn btn-small">Open incident</button>
+        </form>
+        <form id="incidentUpdateForm" class="phase2-form">
+            <select id="incidentUpdateTarget"></select>
+            <select id="incidentUpdateTemplate"><option value="">Template…</option></select>
+            <select id="incidentUpdateStatus">
+                <option value="">Keep status</option>
+                <option value="investigating">Investigating</option>
+                <option value="identified">Identified</option>
+                <option value="monitoring">Monitoring</option>
+                <option value="resolved">Resolved</option>
+            </select>
+            <textarea id="incidentUpdateBody" placeholder="Update text…" maxlength="4000"></textarea>
+            <button type="submit" class="btn btn-small">Post update</button>
+        </form>
+        <div id="incidentAdminList" class="phase2-list"></div>
+
+        <h2 class="admin-section-title">Planned maintenance</h2>
+        <form id="maintenanceForm" class="phase2-form">
+            <input type="text" id="maintenanceTitle" placeholder="Maintenance title…" required>
+            <input type="text" id="maintenanceAffected" placeholder="Affected services (comma-separated)">
+            <input type="text" id="maintenanceStarts" placeholder="Starts (ISO, e.g. 2026-12-31T22:00Z)" required>
+            <input type="text" id="maintenanceEnds" placeholder="Ends (ISO)" required>
+            <input type="text" id="maintenanceDescription" placeholder="Description">
+            <button type="submit" class="btn btn-small">Schedule</button>
+        </form>
+        <div id="maintenanceAdminList" class="phase2-list"></div>
+
+        <h2 class="admin-section-title">Update templates</h2>
+        <form id="templateForm" class="phase2-form">
+            <input type="text" id="templateName" placeholder="Template name…" required>
+            <input type="text" id="templateBody" placeholder="Template text…" required>
+            <button type="submit" class="btn btn-small">Save template</button>
+        </form>
+        <div id="templateAdminList" class="phase2-list"></div>
+
+        <h2 class="admin-section-title">Service groups</h2>
+        <form id="groupForm" class="phase2-form">
+            <input type="text" id="groupName" placeholder="Group name…" required>
+            <input type="text" id="groupOwner" placeholder="Owner">
+            <input type="text" id="groupContact" placeholder="Contact URL (https://…)">
+            <button type="submit" class="btn btn-small">Save group</button>
+        </form>
+        <form id="groupAssignForm" class="phase2-form">
+            <select id="groupAssignItem"></select>
+            <select id="groupAssignGroup"></select>
+            <button type="submit" class="btn btn-small">Assign</button>
+        </form>
+        <div id="groupAdminList" class="phase2-list"></div>
+
+        <h2 class="admin-section-title">Announcements</h2>
+        <form id="announcementForm" class="phase2-form">
+            <label><input type="checkbox" id="announceEnabled"> Enabled</label>
+            <input type="text" id="announcePageUrl" placeholder="Published page URL (https://status…)">
+            <input type="text" id="announceWebhook" placeholder="Webhook URL (optional)">
+            <input type="text" id="announceEmail" placeholder="Email distribution list (comma-separated)">
+            <button type="submit" class="btn btn-small">Save</button>
+            <span id="announceResult" class="rss-state"></span>
+        </form>
+    </div>
+    {% endif %}
+
     {% if csrf_token %}
     <meta name="csrf-token" content="{{ csrf_token }}">
     {% endif %}
@@ -397,5 +517,6 @@
     <script src="/static/js/slack.js"></script>
     <script src="/static/js/notifications.js"></script>
     <script src="/static/js/publish.js"></script>
+    <script src="/static/js/phase2.js"></script>
 </body>
 </html>

@@ -1,12 +1,24 @@
 <!-- Shared static-export row fragment, included by templates/static_page.html.
      Jinja autoescaping is on; do not pre-escape values. -->
-{% for item in items %}
-<div class="status-row{% if item.show_notes %} show-notes{% endif %}" data-id="{{ item.id }}">
+{% for group in groups %}
+<div class="service-group" data-group="{{ group.name }}">
+{% if group.name %}
+    <div class="group-header">
+        <h2 class="group-name">{{ group.name }}</h2>
+        {% if group.owner %}<span class="group-owner">Owner: {{ group.owner }}</span>{% endif %}
+        {% if group.contact_url %}<a class="group-contact" href="{{ group.contact_url }}" rel="noopener">Contact</a>{% endif %}
+    </div>
+{% endif %}
+{% for item in group['items'] %}
+<div class="status-row{% if item.show_notes %} show-notes{% endif %}{% if item.maintenance %} maintenance-row{% endif %}" data-id="{{ item.id }}">
     <div class="status-main">
-        <span class="status-dot {{ item.status }}"></span>
+        <span class="status-dot {{ item.status }}{% if item.maintenance %} maintenance{% endif %}"></span>
         <span class="status-name">{{ item.name }}</span>
-        <span class="status-label {{ item.status }}">{{ item.label }}</span>
+        <span class="status-label {{ item.status }}{% if item.maintenance %} maintenance{% endif %}">{{ item.label }}</span>
+        {% if item.maintenance and item.maintenance_title %}<span class="maintenance-note">{{ item.maintenance_title }}</span>{% endif %}
     </div>
     {% if item.show_notes and item.notes %}<div class="static-notes">{{ item.notes }}</div>{% endif %}
+</div>
+{% endfor %}
 </div>
 {% endfor %}

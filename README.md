@@ -9,6 +9,8 @@
 - **Status History**: Every toggle and notes update is timestamped — enable the 🕙 history panel (admin → Page Settings) to see the full change timeline per service
 - **Dark/Light Theme UI**: User-selectable theme (per-browser, no first-paint flash), responsive layout (≤640px & ≤425px breakpoints), mobile-first CSS with proper touch targets
 - **Admin Controls**: Session-based auth, drag-and-drop reorder, inline rename, add/delete items, auto-saving notes, publishing panel (Preview / Publish now / Pause), static page export
+- **Incidents & Planned Maintenance**: Incidents (Investigating/Identified/Monitoring/Resolved) with timestamped updates, affected services, next-update time and reusable update templates; maintenance windows announce ahead, enter a Maintenance state, end themselves, survive restarts and suppress alerts for affected services — all rendered on the dashboard and the published page
+- **Service Groups & Announcements**: Group services by team/site/system with owner and contact link (same sections on dashboard and published page); incident and maintenance updates can be announced once per update to a configured distribution list or webhook through the durable outbox, linking to the published page
 - **Admin-Only Dashboard**: `settings.admin_only` puts `/`, `/api/status`, history and other anonymous reads behind login — anonymous visitors get only the login page. New installs ship `admin_only: true` and bind `127.0.0.1` (reach it through an SSH tunnel); existing installs opt in from Page Settings
 - **Healthchecks**: Background probing via HTTP/HTTPS (`curl`), TCP, ICMP (`ping`), and SOAP with custom failure/degraded keywords and service linking. Several checks of different kinds can target one service (e.g. ICMP + HTTP + TCP) — the service reports the **worst** of them, so a passing check never masks a failing one
 - **Static Page Export & Automatic Publishing**: One deterministic Jinja renderer (`statuspage/render.py`) produces a standalone page (inlined CSS/logo, correct logo MIME type, configurable `title:`, no external requests). A background publisher pushes it on change (debounced) and on a heartbeat to an atomic **directory** target or **rsync over SSH** (pinned host key), with one process publishing, persisted pending state, one failure alert + recovery notice, a Preview/Publish now/Pause panel, and a stale-page banner driven only by the page's embedded timestamp
@@ -465,7 +467,7 @@ healthchecks:
 | [docs/deployment-guide.md](docs/deployment-guide.md) | install.sh, manual systemd, Docker, reverse proxies, SSL, monitoring |
 | [docs/scripts-and-maintenance.md](docs/scripts-and-maintenance.md) | Every shell script: purpose, execution flow, safety features |
 | [docs/testing.md](docs/testing.md) | Test suite layout, running tests, MC/DC decision coverage |
-| [docs/functional-system-test-plan.md](docs/functional-system-test-plan.md) | Executable functional system-test specification (32 requirements, 33 cases, traceability matrix) |
+| [docs/functional-system-test-plan.md](docs/functional-system-test-plan.md) | Executable functional system-test specification (32 requirements, 33 cases, traceability matrix; 930-test suite baseline) |
 | [CHANGELOG.md](CHANGELOG.md) | Release history and unreleased changes |
 | [ROADMAP.md](ROADMAP.md) | Product roadmap: Phase 0–3 plan of record |
 | [README_MCDC.md](README_MCDC.md) | Structural-testing strategy (MC/DC proof tables) |

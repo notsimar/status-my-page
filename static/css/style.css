@@ -1089,3 +1089,20 @@ body.admin .btn-history-clear { display: flex; }
 }
 
 #last-updated { user-select: none; }
+
+/* Phase 2: incidents, maintenance, templates, groups */
+.group-header { display: flex; align-items: baseline; gap: 0.75rem; margin: 1.25rem 0 0.5rem; flex-wrap: wrap; }
+.group-name { font-size: 1.05rem; margin: 0; }
+.group-owner, .group-contact, .maintenance-note { color: var(--text-muted); font-size: 0.85rem; }
+.maintenance-row .status-name { opacity: 0.85; }
+.incidents-section, .maintenance-section { margin-top: 1.5rem; }
+.incident-card { border: 1px solid rgba(255,255,255,0.12); border-radius: 8px; padding: 0.9rem 1rem; margin-bottom: 0.75rem; display: flex; flex-direction: column; gap: 0.35rem; }
+.incident-status { font-size: 0.8rem; font-weight: 600; text-transform: uppercase; color: var(--text-muted); }
+.incident-updates { margin: 0.25rem 0 0; padding-left: 1.1rem; font-size: 0.9rem; }
+.incident-updates time { color: var(--text-muted); font-size: 0.8rem; }
+.phase2-form { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin-bottom: 0.75rem; }
+.phase2-form input[type="text"], .phase2-form textarea, .phase2-form select { padding: 0.45rem 0.6rem; border-radius: 6px; border: 1px solid rgba(255,255,255,0.18); background: transparent; color: inherit; }
+.phase2-form textarea { flex: 1 1 100%; min-height: 70px; }
+.phase2-list { display: flex; flex-direction: column; gap: 0.35rem; margin-bottom: 1rem; }
+.phase2-row { font-size: 0.9rem; padding: 0.35rem 0.5rem; border: 1px solid rgba(255,255,255,0.08); border-radius: 6px; }
+.status-dot.maintenance { background: #3b82f6; }

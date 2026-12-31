@@ -31,7 +31,7 @@
 | `dev-setup.sh` | Interactive developer quick-start: git pull, venv, prompts, env | None (user) | Creates `.env.local`, venv, `instance/` DB |
 | `scripts/backup.sh` + `scripts/backup_db.py` | SQLite + `config.yaml` backup via the SQLite backup API and a paired config copy (both 0600): create, `--list`, `--prune`, interactive `--restore` (restores both; 30-day default retention) | None (user) | Writes `backups/` |
 | `scripts/export_db.py` | Nightly JSON export of `status_items` + `status_history` with 30-day retention | None (user) | Writes `exports/` |
-| `scripts/validate.sh` | Single-command validation gate (22 checks: static, suite, contracts, budgets, hygiene, live 33-case walker; 34-rule url_map contract) | None (user) | None (uses a throwaway copy) |
+| `scripts/validate.sh` | Single-command validation gate (22 checks: static, suite, contracts, budgets, hygiene, live 33-case walker; 54-rule url_map contract) | None (user) | None (uses a throwaway copy) |
 | `scripts/system_test_walk.py` + `scripts/system_test_sink.py` | 33-case live functional walker (stdlib HTTP) + local HTTP/SMTP sink for healthcheck and alert verification | None (user) | Writes `/tmp/notify_e2e/*` |
 | `scripts/fake_slack.py` | Local mock Slack incoming webhook for manual testing | None (user) | None |
 | `scripts/docker-entrypoint.sh` | Docker entrypoint: seeds `config.yaml` into the persistent `instance/` volume once (0600) and execs the server (D5) | (container) | `/app/instance/config.yaml` |

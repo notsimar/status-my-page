@@ -91,7 +91,7 @@
 4. **Config-driven seed data** — Service names in `config.yaml` act as read-only provisioning input; new items are inserted into SQLite on startup.
 5. **Database as Single Source of Truth** — Runtime mutations (status, notes, reorder, items, history) are maintained directly in SQLite.
 6. **Polling-free UI** — A prior SSE broadcast layer was removed; the client updates the DOM in response to each successful mutation (no long-lived connections holding gunicorn prefork slots). External consumers (uptime monitors, IFTTT, other dashboards) poll the public `GET /api/status` JSON endpoint.
-7. **Package layout (`app.py` + `statuspage/`)** — `app.py` is a thin composition root (Flask app factory, route registration, security headers, bootstrap); each concern lives in `statuspage/`: `config.py` (parsing + migration + runtime state), `db.py` (schema + history), `services.py` (domain ops), `routes.py` (HTTP handlers), `routes_publish.py` (publishing API),
+7. **Package layout (`app.py` + `statuspage/`)** — `app.py` is a thin composition root (Flask app factory, route registration, security headers, bootstrap); each concern lives in `statuspage/`: `config.py` (parsing + migration + runtime state), `db.py` (schema + history), `services.py` (domain ops), `routes_*.py` (HTTP handlers, one cohesive module each exposing `register(app)`: public, admin, healthcheck, metrics, notifications, static, publish, incidents, maintenance, templates, groups — the old 900-line `routes.py` was split in C0), `incidents.py`/`maintenance.py`/`update_templates.py`/`groups.py`/`announcements.py` (Phase 2 content),
 `statuspage/render.py` (deterministic static-page renderer: pure snapshot →
 HTML, plus viewer content allowlist), `publish.py` (background publisher,
 atomic directory/rsync push targets, publish state), `auth.py` (session/CSRF/rate-limit/lockout), `healthcheck.py` (integration facade; implementation in `statuspage/_healthcheck_impl.py`), `slack.py` (notification outbox), `logging_setup.py` (structured logs). `constants.py` holds shared tunables. The repo-root `healthcheck.py` is a compatibility alias so `import healthcheck` keeps working for tests and tooling.
@@ -201,7 +201,12 @@ app.py                      # composition root: app factory, route table, header
     ├── config.py            # config loading/migration, path getters, settings/slack loaders
     ├── db.py                # schema, seeding, history, archive prune
     ├── services.py          # domain operations (toggle/notes/rename/add/delete/reorder)
-    ├── routes.py            # HTTP handlers (status CRUD, healthcheck CRUD, export)
+    ├── routes_*.py          # HTTP handlers by cluster, each with register(app)
+    ├── incidents.py         # incidents + timestamped updates (C1)
+    ├── maintenance.py       # maintenance windows, clock-derived state, suppression (C2)
+    ├── update_templates.py  # reusable update text (C3)
+    ├── groups.py            # service groups + grouped_items() (C4)
+    ├── announcements.py     # announcement distribution list/channel (C5)
     ├── auth.py              # session, CSRF, rate limit, login lockout, idle expiry
     ├── healthcheck.py       # integration facade; loads implementation from _healthcheck_impl.py
     ├── _healthcheck_impl.py # worker thread, bounded probe pool, curl/ping/tcp/soap dispatch
@@ -367,6 +372,37 @@ render_static_page(snapshot)  ──►  push_html(html, destination)
 
 ---
 
+## 5.2 Content: Incidents, Maintenance, Templates, Groups, Announcements (Phase 2)
+
+- **Incidents (C1, DB migration v3):** `incidents` + `incident_updates`.
+  Statuses are `investigating → identified → monitoring → resolved`; every
+  create or update appends a timestamped `incident_updates` row, updates
+  `updated_at` (and `resolved_at`), and queues one announcement. The snapshot
+  includes the 10 most recent incidents with their update timeline via the
+  viewer projection (`VIEWER_INCIDENT_FIELDS`), and the publish fingerprint
+  includes them, so opening/updating/resolving changes what gets published.
+- **Planned maintenance (C2):** `maintenance_windows` stores start/end/
+  affected services; state (`upcoming`/`active`/`ended`) is derived from the
+  clock on read — no scheduler, restarts just read the table. Active windows
+  mark affected services with the `Maintenance` state/title in both the
+  dashboard and static snapshot, and `notify.enqueue_status_change` +
+  `slack.enqueue_status_change` consult `maintenance.is_service_suppressed()`
+  so status flips during a window do not alert.
+- **Update templates (C3):** `update_templates` CRUD; selecting one only fills
+  the incident update form text on the client — no server mutation, no publish,
+  no announcement.
+- **Service groups (C4):** `service_groups` (name, position, owner,
+  contact_url) plus `status_items.group_name`. `groups.grouped_items()` feeds
+  both the dashboard template and the static snapshot/renderer, giving the
+  same sections, owner labels and contact links in both.
+- **Announcements (C5):** `announcements.py` config (`announcements:` block,
+  `/api/announcements` admin API) queues `announce_webhook` / `announce_email`
+  rows into `notification_outbox` — one per update per enabled channel — with
+  the configured `page_url`. `notify.flush()` delivers them with the same
+  retry/outbox semantics; email reuses the `notifications.email.relay` relay.
+
+---
+
 ## 6. Security Architecture
 
 ### 6.1 Threat Model
@@ -384,7 +420,7 @@ render_static_page(snapshot)  ──►  push_html(html, destination)
 | Plaintext password disclosure     | Only scrypt hashes in `.env` / config; never logged or returned                                                                     | `auth.py`, `config.py` `_base` filtering            |
 | Configuration exposure            | `_base.admin` (hash + secret) filtered from exposed config; `.env` is 0600                                                          | `config.py` `load_config()`                          |
 | Internal detail leaking to viewers | Static export and published page are built from the `VIEWER_ITEM_FIELDS` allowlist; green-service notes never enter the snapshot or HTML | `statuspage/render.py` `viewer_item()`               |
-| Anonymous read of dashboard data  | `settings.admin_only` before-request gate returns only `templates/login.html` + static assets; other reads are `401` JSON             | `app.py` `_enforce_admin_only()`, `routes.py`        |
+| Anonymous read of dashboard data  | `settings.admin_only` before-request gate returns only `templates/login.html` + static assets; other reads are `401` JSON             | `app.py` `_enforce_admin_only()`, route modules        |
 | Spoofed client IP behind proxy    | `STATUS_TRUST_PROXY` is an explicit proxy IP/CIDR allowlist; XFF is walked right-to-left skipping trusted hops and validated as an IP; one `client_ip()` feeds logs and rate limits | `logging_setup.py` `client_ip()`                     |
 | Malicious publish destination     | Destination host/user/path/filename validated (no option injection/whitespace); SSH uses `StrictHostKeyChecking=yes`, pinned known-hosts, `IdentitiesOnly=yes`, `BatchMode=yes`, argv lists (no shell) | `statuspage/publish.py`                              |
 | SSRF via healthcheck URLs         | `_safe_url` (http/https only, no userinfo, host allowlist of TLDs) + curl `--proto-redir` pinned to http/https; `_safe_host` for ping/tcp | `config.py` validation, `healthcheck.py` dispatch   |

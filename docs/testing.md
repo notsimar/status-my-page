@@ -24,7 +24,7 @@ Prove that every guard condition in compound boolean expressions **independently
 |----------|----------|------------|-----------|----------|
 | D3: SecurityGate | statuspage/auth.py (`require_admin`) | `_not_admin() or not _check_csrf() or not _check_mutation_rate(ip)` | Test_D3_SecurityGuard (16 tests across 5 endpoints) | Full MC/DC |
 | D6: CsrfInternalGuard | statuspage/auth.py (`check_csrf`) | `not expected or not hmac.compare_digest(sent, expected)` | Test_D6_CsrfInternalGuard (4 tests) | Full MC/DC |
-| D7: PruneTargetGate | statuspage/db.py L589 (`delete_item`) | `(cfg.get("service") or check_name) == name` | Test_D7_PruneTargetGate (3 tests) | Full MC/DC |
+| D7: PruneTargetGate | statuspage/db.py L654 (`delete_item`) | `(cfg.get("service") or check_name) == name` | Test_D7_PruneTargetGate (3 tests) | Full MC/DC |
 | D8: SlackEnqueueGate | statuspage/slack.py | `not enabled or not webhook_url` | Test_D8_SlackEnqueueGate (3 tests) | Full MC/DC |
 | D9: CsrfMethodGate | statuspage/auth.py | `require_csrf and method not in (GET,HEAD,OPTIONS)` | Test_D9_CsrfMethodGate (4 tests) | Full MC/DC |
 | D10: SlackFlushGate | statuspage/slack.py | `enabled` / `webhook_url` / delivery-ok | Test_D10_SlackFlushGate (4 tests) | Full MC/DC |
@@ -38,25 +38,31 @@ Prove that every guard condition in compound boolean expressions **independently
 | D_hc7: SoapResultGate | _healthcheck_impl.py L389 | `code in healthy_codes and expected in body` | Test_Dhc7_SoapResultGate (4 tests) | Full MC/DC |
 | D_hc12: HealthchecksEnabledSwitch | statuspage/_healthcheck_impl.py L827 (worker loop) | `isinstance(sec, dict) and not sec.get("healthchecks_enabled", True)` | Test_Dhc12_HealthchecksEnabledSwitch (3 tests) | Full MC/DC |
 | D_hc13: MultiCheckAggregate | statuspage/_healthcheck_impl.py L627 (`aggregate_service_status`) | `known` gate + max over `_STATUS_RANK` (red > degraded > green) | Test_Dhc13_MultiCheckAggregate (5 tests) | Full MC/DC |
-| D_hc14: TypeChangePortGate | statuspage/routes.py L591 (`_apply_healthchecks_update`) | `new_type == "tcp" and hc_config.get("port") is None` | Test_Dhc14_TypeChangePortGate (3 tests) | Full MC/DC |
+| D_hc14: TypeChangePortGate | statuspage/routes_healthcheck.py L428 (`_apply_healthchecks_update`) | `new_type == "tcp" and hc_config.get("port") is None` | Test_Dhc14_TypeChangePortGate (3 tests) | Full MC/DC |
 | D_idle1: SessionIdleGate | statuspage/auth.py L317 (`enforce_session_idle_expiry`) | `session.get("admin") and last is not None` | Test_D_idle1_SessionIdleGate (4 tests) | Full MC/DC |
 | D_mx1: ErrorClassChain | statuspage/_healthcheck_impl.py L600 | `ok` / `detail.error_class or (classify_http(code) if code is not None else "") or "probe_error"` | Test_Dmx1_ErrorClassChain (4 tests) | Full MC/DC |
 | D_mx2: PercentileBoundary | statuspage/metrics.py (`percentile`) | empty / `q <= 0` / `q >= 1` / rank clamp | Test_Dmx2_PercentileGate (5 tests) | Full MC/DC |
 | D_mx3: MetricsSelection | statuspage/metrics.py (`golden_signals`) | `started_at >= cutoff` AND optional `check_name = ?` | Test_Dmx3_SelectionGate (4 tests) | Full MC/DC |
-| D_mx4: MetricsTokenGate | statuspage/routes.py (`metrics_prometheus`) | `not expected` (404) / `not compare_digest` (403) | Test_Dmx4_TokenGate (4 tests) | Full MC/DC |
-| D_mx5: MetricsWindowGate | statuspage/routes.py (`_metrics_window`) | `not raw` → default / `window < 1` → 400 | Test_Dmx5_WindowGate (4 tests) | Full MC/DC |
+| D_mx4: MetricsTokenGate | statuspage/routes_metrics.py L58 (`metrics_prometheus`) | `not expected` (404) / `not compare_digest` (403) | Test_Dmx4_TokenGate (4 tests) | Full MC/DC |
+| D_mx5: MetricsWindowGate | statuspage/routes_metrics.py L18 (`_metrics_window`) | `not raw` → default / `window < 1` → 400 | Test_Dmx5_WindowGate (4 tests) | Full MC/DC |
 | D_nt1: NotifyFanout | statuspage/notify.py (`enqueue_status_change`) | `old != new` + (webhook.enabled ∧ url) + (email.enabled ∧ relay.host ∧ recipients) | Test_Dnt1_EnqueueFanout (8 tests) | Full MC/DC |
 | D_nt2: WebhookUrlGate | statuspage/notify.py (`normalize_webhook_url`) | `not url` / scheme ∉ {http,https} / `not netloc` | Test_Dnt2_WebhookUrlGate (4 tests) | Full MC/DC |
 | D_nt3: RecipientFilter | statuspage/notify.py (`normalize_recipients`) | blank → skip / `not EMAIL_RE` → raise / duplicate (ci) → drop | Test_Dnt3_RecipientFilter (4 tests) | Full MC/DC |
 | D_nt4: RelayGate | statuspage/notify.py (`normalize_relay`) | security ∈ modes / 1≤port≤65535 / from valid / host⇒from | Test_Dnt4_RelayGate (7 tests) | Full MC/DC |
 | D_nt5: FlushDispatch | statuspage/notify.py (`flush`) | channel routing + per-channel enabled + `attempts < max` | Test_Dnt5_FlushDispatch (6 tests) | Full MC/DC |
 | D_nt6: EmailPrereqGate | statuspage/notify.py (`send_email`) | `not host` / `not recipients` / `not from_addr` | Test_Dnt6_EmailPrereqGate (3 tests) | Full MC/DC |
-| D_seed1: SeedItemFilter | statuspage/db.py L316 (`compute_seed_items`) | `isinstance(n, str) and n.strip()` | Test_D_seed1_SeedItemFilter (4 tests) | Full MC/DC |
+| D_seed1: SeedItemFilter | statuspage/db.py L381 (`compute_seed_items`) | `isinstance(n, str) and n.strip()` | Test_D_seed1_SeedItemFilter (4 tests) | Full MC/DC |
+| D_inc_status: IncidentStatus | statuspage/incidents.py L59 (`_validate_status`) | `not isinstance(status, str) or status not in INCIDENT_STATUSES` | Test_D_inc_status (3 tests) | Full MC/DC |
+| D_mnt_state: MaintenanceState | statuspage/maintenance.py L75 (`_state`) | `if now < start: 'upcoming'; if now <= end: 'active'` | Test_D_mnt_state (4 tests) | Full MC/DC |
+| D_ann_enqueue: AnnounceChannels | statuspage/announcements.py L121 (`_enqueue`) | `if not conf["enabled"]: return; if conf["webhook_url"]; if conf["email_recipients"]` | Test_D_ann_enqueue (4 tests) | Full MC/DC |
+| D_maint_item: MaintenanceItemState | statuspage/render.py L103 (`viewer_item`) | `window.get("state") == "active" and item["name"] in window.get("affected_services", [])` | Test_D_maint_item (4 tests) | Full MC/DC |
 
-**Total: 30 decisions, every one with condition-level proofs (counts are the
+**Total: 34 decisions, every one with condition-level proofs (counts are the
 tests pytest collects per decision class, measured 2026-12-31).
 `test_healthcheck_mc_dc.py` holds 40 tests (38 decision tests + 2 worker-lock
-tests). D3, D6–D13, D_idle1 and D_seed1 live in `test_mc_dc.py`; D_hc* in
+tests). D3, D6–D13, D_idle1 and D_seed1 live in `test_mc_dc.py`; the Phase 2
+classes (D_inc_status, D_mnt_state, D_ann_enqueue, D_maint_item) live in
+`test_phase2_mc_dc.py`; D_hc* in
 `test_healthcheck_mc_dc.py`; D_nt* in `test_notify_mc_dc.py`; D_mx* in
 `test_metrics_mc_dc.py`. Retired 2026-12-31: D1, D2, D4, D5 — their expressions
 were deleted with the YAML runtime-state code; the behaviour they covered is
@@ -149,6 +155,8 @@ building with status labels. Uses the shared `_FakeSlack` webhook from
 - **test_publish.py (18 tests)**: publisher loop + push targets + page age (P3/P4/P6) — first publish, unchanged/heartbeat, debounce, pending survives restart, backoff, failure keeps previous page and alerts once then recovery, atomic directory write/failure, stub ssh/rsync success, unknown host key refused, remote finalise failure keeps previous page, injection validation, page-age metadata/banner
 - **test_publish_api.py (9 tests)**: publishing API (P5) — status, preview with preview CSP, pause persistence/validation, publish-now configured/unconfigured/failure
 - **test_admin_only.py (9 tests)**: admin-only gate (P7) — anonymous sees only login page/assets, APIs 401, admin bypass, login flow, settings toggle, new-install loopback/admin_only defaults
+- **test_phase2.py (11 tests)**: Phase 2 — C0 route-module sizes/register + 54-rule contract; C1 incident lifecycle/timestamps/page/fingerprint/validation; C2 upcoming/active/ended windows, maintenance state and alert suppression; C3 template CRUD with no publish/announce and client-only picker; C4 group sections identical in dashboard + static page; C5 one outbox message per update with page link, delivery and config validation
+- **test_phase2_mc_dc.py (15 tests)**: Phase 2 MC/DC decision classes D_inc_status, D_mnt_state, D_ann_enqueue, D_maint_item
 - **test_static_render.py (19 tests)**: deterministic static renderer (P1) — same snapshot renders identical bytes (only timestamp may differ), configurable/sanitised title, logo MIME by suffix, HTML escaping, no external requests, live page CSP-safe scripts
 - **test_ci_release.py (6 tests)**: CI and release identity (D8) — workflow runs validate on 3.10–3.14, build refuses untagged HEAD, tagged build names tarball from tag
 - **test_dev_setup.py (8 tests)**: dev-setup.sh prompts — defaults on blank input, password-mismatch re-prompt, password kept when declined, hash single-quoted, `.env.local` 0600, values survive `bash source`
@@ -394,7 +402,7 @@ without a live network.
 
 - **D_hc1** (L582): `code is not None and code in healthy_codes and body_ok` — 4 tests (baseline, C1=F, C2=F, plus a custom whitelisted code)
 - **D_hc2** (L272): `not url or not isinstance(url, str) or not url.strip()` — 5 tests (C1, C2, C3 each independently, baseline)
-- **D_hc3** (L204), **D_hc5** (L263), **D_hc7** (L389), **D_hc12** (L827), **D_hc13** (L627), **D_hc14** (routes.py L591) — the remaining healthcheck decision classes in the table above
+- **D_hc3** (L204), **D_hc5** (L263), **D_hc7** (L389), **D_hc12** (L827), **D_hc13** (L627), **D_hc14** (routes_healthcheck.py L428) — the remaining healthcheck decision classes in the table above
 - **Worker Lock**: fcntl-based file lock proves single-worker guarantee across gunicorn processes
 
 ---
@@ -409,35 +417,49 @@ python -m pytest tests/ -v
 
 The structural suite is deliberately **brittle** because it should fail if a guard's logic changes — the condition truth table will no longer match expected outputs. This is intentional: any regression in security guards or restoration logic must surface as a test failure.
 
-**Test suite size: 904 tests** (measured 2026-12-31, Python 3.14.4). Per-module
+**Test suite size: 930 tests** (measured 2026-12-31, Python 3.14.4). Per-module
 coverage below was measured the same day with `pytest-cov` over source only
 (`--cov=app --cov=constants --cov=input_filter --cov=healthcheck --cov=statuspage`);
-total statement coverage is **87%**:
+total statement coverage is **85%**:
 
 | Module | Coverage (2026-12-31) |
 |--------|----------|
 | `input_filter.py` | 100% |
 | `constants.py` | 100% |
 | `healthcheck.py` | 100% |
-| `statuspage/metrics.py` | 99% |
+| `statuspage/routes_common.py` | 100% |
+| `statuspage/routes_metrics.py` | 100% |
+| `statuspage/routes_static.py` | 100% |
 | `statuspage/services.py` | 99% |
+| `statuspage/metrics.py` | 99% |
 | `statuspage/errors.py` | 96% |
+| `statuspage/render.py` | 96% |
+| `statuspage/routes_public.py` | 96% |
+| `statuspage/routes_admin.py` | 95% |
 | `statuspage/slack.py` | 94% |
 | `statuspage/auth.py` | 92% |
-| `statuspage/routes.py` | 93% |
-| `statuspage/routes_static.py` | 100% |
-| `statuspage/render.py` | 96% |
-| `statuspage/db.py` | 86% |
+| `statuspage/routes_healthcheck.py` | 92% |
+| `statuspage/routes_notifications.py` | 91% |
+| `statuspage/routes_incidents.py` | 89% |
+| `statuspage/announcements.py` | 85% |
+| `statuspage/routes_templates.py` | 88% |
+| `statuspage/db.py` | 87% |
 | `statuspage/_healthcheck_impl.py` | 87% |
+| `statuspage/incidents.py` | 86% |
+| `statuspage/routes_maintenance.py` | 70% |
+| `statuspage/routes_publish.py` | 87% |
 | `statuspage/logging_setup.py` | 84% |
-| `statuspage/notify.py` | 85% |
 | `statuspage/config.py` | 84% |
+| `statuspage/routes_groups.py` | 81% |
+| `statuspage/update_templates.py` | 78% |
+| `statuspage/notify.py` | 78% |
+| `statuspage/groups.py` | 73% |
 | `app.py` | 73% |
 | `statuspage/publish.py` | 71% |
-| `statuspage/routes_publish.py` | 86% |
 | `statuspage/healthcheck.py` | 67% |
+| `statuspage/maintenance.py` | 62% |
 
-`app.py` (71%) is a composition root: the uncovered lines are the dotenv /
+`app.py` (73%) is a composition root: the uncovered lines are the dotenv /
 secret-key branches, the fresh-DB init/migration failure path, the background-start
 switches and the `__main__` block; its factory path is covered by the
 functional and live suites rather than unit tests.

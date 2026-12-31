@@ -40,46 +40,23 @@ from statuspage.config import (
     get_server_host,
     get_server_port,
 )
-from statuspage.routes_static import api_export_static
-from statuspage.routes_publish import (
-    api_publish_status,
-    api_publish_now,
-    api_publish_pause,
-    api_publish_preview,
+from statuspage.routes_static import register as register_static_routes
+from statuspage.routes_publish import register as register_publish_routes
+from statuspage.routes_public import register as register_public_routes
+from statuspage.routes_admin import register as register_admin_routes
+from statuspage.routes_healthcheck import register as register_healthcheck_routes
+from statuspage.routes_notifications import register as register_notification_routes
+from statuspage.routes_metrics import register as register_metrics_routes
+from statuspage.routes_incidents import register as register_incident_routes
+from statuspage.routes_maintenance import register as register_maintenance_routes
+from statuspage.routes_templates import register as register_template_routes
+from statuspage.routes_groups import register as register_group_routes
+from statuspage.auth import (
+    init_admin_auth, init_rate_limit_db,
+    login_route, logout_route, auth_check_route, csrf_token_route,
 )
-from statuspage.auth import init_admin_auth, init_rate_limit_db
 from statuspage.db import init_db, migrate_db
 from statuspage.healthcheck import configure_healthcheck_module, start_healthchecks
-from statuspage.routes import (
-    status_page,
-    api_slack_status,
-    api_slack_update,
-    api_settings_status,
-    api_status_public,
-    api_settings_update,
-    api_history,
-    api_history_clear,
-    api_healthchecks,
-    api_healthchecks_create,
-    api_healthchecks_update,
-    api_healthchecks_delete,
-    login,
-    logout,
-    auth_check,
-    api_csrf,
-    api_toggle,
-    api_rename,
-    api_notes,
-    api_add,
-    api_delete,
-    api_healthcheck_run,
-    api_reorder,
-    api_metrics,
-    metrics_prometheus,
-    api_notifications_status,
-    api_notifications_update,
-    api_notifications_test,
-)
 
 
 # ── Paths ──────────────────────────────────────────────────────────
@@ -280,57 +257,26 @@ def security_headers(response):
 
 
 # ── Routes ─────────────────────────────────────────────────────────
-app.add_url_rule("/", "status_page", status_page)
-app.add_url_rule("/api/slack", "api_slack_status", api_slack_status, methods=["GET"])
-app.add_url_rule("/api/slack", "api_slack_update", api_slack_update, methods=["POST"])
-app.add_url_rule("/api/settings", "api_settings_status", api_settings_status, methods=["GET"])
-app.add_url_rule("/api/status", "api_status_public", api_status_public, methods=["GET"])
-app.add_url_rule("/api/settings", "api_settings_update", api_settings_update, methods=["POST"])
-app.add_url_rule("/api/history/<int:item_id>", "api_history", api_history)
-app.add_url_rule("/api/history/<int:item_id>/clear", "api_history_clear", api_history_clear, methods=["POST"])
-app.add_url_rule("/api/healthchecks", "api_healthchecks", api_healthchecks)
-app.add_url_rule("/api/healthchecks", "api_healthchecks_create", api_healthchecks_create, methods=["POST"])
-app.add_url_rule("/api/healthchecks/<string:name>", "api_healthchecks_update", api_healthchecks_update, methods=["PUT"])
-app.add_url_rule("/api/healthchecks/<string:name>", "api_healthchecks_delete", api_healthchecks_delete, methods=["DELETE"])
+# Each route module owns its url_map entries via register(app), so adding a
+# feature touches one module instead of rewriting one central block (C0).
+# Auth routes come straight from statuspage.auth (no re-export shim).
+app.add_url_rule("/login", "login", login_route, methods=["POST"])
+app.add_url_rule("/logout", "logout", logout_route, methods=["POST"])
+app.add_url_rule("/auth-check", "auth_check", auth_check_route)
+app.add_url_rule("/api/csrf-token", "api_csrf", csrf_token_route)
 
-# Auth routes
-app.add_url_rule("/login", "login", login, methods=["POST"])
-app.add_url_rule("/logout", "logout", logout, methods=["POST"])
-app.add_url_rule("/auth-check", "auth_check", auth_check)
-app.add_url_rule("/api/csrf-token", "api_csrf", api_csrf)
-
-# Admin routes
-app.add_url_rule("/api/toggle/<int:item_id>", "api_toggle", api_toggle, methods=["POST"])
-app.add_url_rule("/api/rename/<int:item_id>", "api_rename", api_rename, methods=["POST"])
-app.add_url_rule("/api/notes/<int:item_id>", "api_notes", api_notes, methods=["POST"])
-app.add_url_rule("/api/add", "api_add", api_add, methods=["POST"])
-app.add_url_rule("/api/delete/<int:item_id>", "api_delete", api_delete, methods=["POST"])
-app.add_url_rule("/api/healthcheck/run", "api_healthcheck_run", api_healthcheck_run, methods=["POST"])
-app.add_url_rule("/api/reorder", "api_reorder", api_reorder, methods=["POST"])
-app.add_url_rule("/api/export/static", "api_export_static", api_export_static, methods=["GET", "POST"])
-
-# Per-check golden-signal metrics (SRE): JSON for the admin UI/ops,
-# Prometheus text for scrapers (token-gated, 404 unless configured).
-app.add_url_rule("/api/metrics", "api_metrics", api_metrics)
-app.add_url_rule("/metrics", "metrics_prometheus", metrics_prometheus)
-
-# Webhook / email (SMTP relay) notifications.
-app.add_url_rule("/api/notifications", "api_notifications_status",
-                 api_notifications_status, methods=["GET"])
-app.add_url_rule("/api/notifications", "api_notifications_update",
-                 api_notifications_update, methods=["POST"])
-app.add_url_rule("/api/notifications/test", "api_notifications_test",
-                 api_notifications_test, methods=["POST"])
-
-# Publishing panel (Phase 1: P3-P6).
-app.add_url_rule("/api/publish", "api_publish_status",
-                 api_publish_status, methods=["GET"])
-app.add_url_rule("/api/publish/now", "api_publish_now",
-                 api_publish_now, methods=["POST"])
-app.add_url_rule("/api/publish/pause", "api_publish_pause",
-                 api_publish_pause, methods=["POST"])
-app.add_url_rule("/api/publish/preview", "api_publish_preview",
-                 api_publish_preview, methods=["GET"])
+register_public_routes(app)
+register_admin_routes(app)
+register_healthcheck_routes(app)
+register_static_routes(app)
+register_metrics_routes(app)
+register_notification_routes(app)
+register_publish_routes(app)
+# Phase 2 content: incidents (C1), maintenance (C2), templates (C3), groups (C4).
+register_incident_routes(app)
+register_maintenance_routes(app)
+register_template_routes(app)
+register_group_routes(app)
 
 
 # ── Initialize DB and start healthchecks ───────────────────────────

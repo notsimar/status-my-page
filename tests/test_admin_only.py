@@ -57,7 +57,7 @@ class TestAdminOnlySetting:
         assert body["admin_only"] is False
 
     def test_settings_post_accepts_admin_only(self, admin, monkeypatch):
-        import statuspage.routes as routes_mod
+        import statuspage.routes_admin as routes_mod
         saved = {}
         monkeypatch.setattr(routes_mod, "_save_settings",
                             lambda settings: saved.update(settings))

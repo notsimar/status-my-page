@@ -44,3 +44,8 @@ slack:
   webhook_url: ''
   channel: ''
   max_queue: 100
+announcements:
+  enabled: false
+  page_url: ''
+  webhook_url: ''
+  email_recipients: []

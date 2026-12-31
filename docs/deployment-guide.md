@@ -490,6 +490,33 @@ than `stale_after_seconds`, an already-open browser tab shows a "may be out of
 date" banner — computed entirely in the page from the embedded timestamp, so
 it works even when the dashboard and publisher are down.
 
+### Incidents, maintenance and announcements (Phase 2)
+
+Admins manage **Incidents** (open → identified → monitoring → resolved, with
+timestamped updates, affected services, next-update time and reusable update
+templates), **Planned maintenance** windows and **Service groups** from the
+dashboard. Incidents and active/upcoming maintenance windows render on the
+live dashboard and the published static page; during an active window affecting
+a service its status shows *Maintenance* and status-change alerts for that
+service are suppressed. Maintenance windows need no scheduler: their state is
+computed from the clock on read, so they start/end themselves and survive
+restarts.
+
+To announce incident/maintenance updates to an internal distribution list or
+channel, configure `announcements:` in `config.yaml` (or the dashboard panel):
+
+```yaml
+announcements:
+  enabled: true
+  page_url: "https://status.example.com/"
+  webhook_url: ""                 # optional JSON endpoint
+  email_recipients: ["ops@example.com", "status@example.com"]
+```
+
+Each update queues one message per enabled channel in the existing durable
+outbox, linking to `page_url`. Email announcements use the SMTP relay settings
+from `notifications.email.relay` (configure them in Webhook & Email Alerts).
+
 **Docker note:** the image still binds `0.0.0.0` inside the container (required
 for published ports); the loopback default applies to `install.sh`/`start.sh`.
 The image seeds the shipped `config.yaml`, so a fresh container volume starts

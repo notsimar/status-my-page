@@ -6,7 +6,46 @@ HEAD.
 
 ## [Unreleased]
 
-_None._
+Phase 2 of the v3.1 roadmap — the page explains what is happening.
+
+### Added
+- **C0** `routes.py` split into cohesive modules exposing `register(app)`
+  (`routes_public`, `routes_admin`, `routes_healthcheck`, `routes_metrics`,
+  `routes_notifications`, `routes_static`, `routes_publish`, plus Phase 2
+  route modules); no route file over 500 lines; URL map identical at the cut
+  (34 rules then, 54 after Phase 2).
+- **C1** Incidents (`incidents.py`, `routes_incidents.py`, DB migration v3):
+  Investigating → Identified → Monitoring → Resolved, timestamped updates,
+  affected services, next-update time; recent incidents stay on the live page
+  and the published static page; every create/update changes the publish
+  fingerprint.
+- **C2** Planned maintenance (`maintenance.py`, `routes_maintenance.py`):
+  scheduled windows with clock-derived upcoming/active/ended state (no timer,
+  survives restarts), a Maintenance state on affected services in dashboard
+  and published page, and status-change alert suppression for affected
+  services (webhook/email + Slack outboxes).
+- **C3** Reusable incident update templates (`update_templates.py`,
+  `routes_templates.py`): CRUD and a picker in the admin form that fills the
+  update text without publishing or announcing anything.
+- **C4** Service groups (`groups.py`, `routes_groups.py`): sections by team,
+  site or system with owner and contact link, using `status_items.group_name`;
+  the same grouped sections render on the dashboard and the static page.
+- **C5** Announcements (`announcements.py`, `/api/announcements`): incident
+  and maintenance updates queued once per update through the existing
+  `notification_outbox` (`announce_webhook` / `announce_email`), linking to the
+  configured published page URL; email uses the existing SMTP relay settings
+  with its own distribution list.
+- Tests: `tests/test_phase2.py` (11), `tests/test_phase2_mc_dc.py` (15);
+  suite 904 → 930 tests.
+
+### Changed
+- DB schema v3 (append-only migrations): `incidents`, `incident_updates`,
+  `maintenance_windows`, `update_templates`, `service_groups`, and
+  `status_items.group_name`.
+- `config.yaml` gains the `announcements:` section; `publish` fingerprint now
+  covers groups, incidents and maintenance.
+- Viewer allowlist extended with group/maintenance fields plus
+  incident/maintenance projections; notes on green services stay internal.
 
 ## [1.3.0] - 2026-12-31
 

@@ -737,6 +737,92 @@ returns per-channel results synchronously:
 Subject `[Status] <service>: <new label>`; plain-text body with service,
 `old -> new`, timestamp, and an optional page URL.
 
+## Incidents, Maintenance, Templates, Groups & Announcements (Phase 2)
+
+Public reads below (`GET /api/incidents`, `GET /api/incidents/<id>`,
+`GET /api/maintenance`, `GET /api/templates`, `GET /api/groups`) behave like
+other anonymous reads: they return `401` when `settings.admin_only` is on and
+the caller has no admin session. Mutations need an admin session + CSRF token;
+`GET/POST /api/announcements` are admin-only.
+
+### Incidents (C1)
+
+- `GET /api/incidents` → `{"incidents": [...]}` — active first (newest update
+  first), resolved after; each includes `title`, `status`, `status_label`,
+  `affected_services`, `next_update_at`, `created_at`, `updated_at`,
+  `resolved_at` and the `updates` timeline.
+- `GET /api/incidents/<id>` → one incident (`404` if missing).
+- `POST /api/incidents` (admin + CSRF) — `{"title": "...", "status":
+  "investigating|identified|monitoring|resolved", "affected_services":
+  ["SvcA", ...], "next_update_at": "ISO", "body": "initial update"}`
+  → `{"incident": {...}}`. Creates the first timestamped update and queues one
+  announcement.
+- `POST /api/incidents/<id>/updates` (admin + CSRF) — `{"body": "...",
+  "status": "<optional new status>", "next_update_at": "<optional>"}` → appends
+  a timestamped update, transitions status (sets `resolved_at` on resolve),
+  queues one announcement.
+- `DELETE /api/incidents/<id>` (admin + CSRF) → `{"ok": true}`.
+
+**Status Codes:** `200 OK` | `400 Bad Request` (validation) | `403 Forbidden`
+(admin/CSRF) | `404 Not Found`.
+
+### Maintenance windows (C2)
+
+- `GET /api/maintenance` → `{"windows": [...]}` with `state`
+  (`upcoming`/`active`/`ended`, derived from the clock on read).
+- `POST /api/maintenance` (admin + CSRF) — `{"title", "description",
+  "starts_at", "ends_at", "affected_services"}`; `ends_at` must be after
+  `starts_at`. Queues one announcement.
+- `PUT /api/maintenance/<id>` (admin + CSRF) — partial update; queues one
+  announcement.
+- `DELETE /api/maintenance/<id>` (admin + CSRF) → `{"ok": true}`; queues a
+  cancellation announcement.
+
+While a window is `active`, affected services render in the `Maintenance`
+state on the dashboard and published page, and status-change alerts for those
+services are suppressed.
+
+### Update templates (C3)
+
+- `GET /api/templates` → `{"templates": [{"id","name","body",...}]}`
+- `POST /api/templates` (admin + CSRF) — `{"name", "body"}`
+- `PUT /api/templates/<id>` (admin + CSRF) — partial `name`/`body`
+- `DELETE /api/templates/<id>` (admin + CSRF) → `{"ok": true}`
+
+Templates are text only: storing or selecting one never publishes or announces.
+
+### Service groups (C4)
+
+- `GET /api/groups` → `{"groups": [...], "items": [{"id","name","group_name"}]}`
+- `POST /api/groups` (admin + CSRF) — `{"name", "owner", "contact_url",
+  "position"(optional)}`; `contact_url` must be http(s).
+- `PUT /api/groups/<id>` (admin + CSRF) — partial update (renaming carries
+  items along).
+- `DELETE /api/groups/<id>` (admin + CSRF) → clears item assignments.
+- `POST /api/groups/assign` (admin + CSRF) — `{"item_id": int,
+  "group_name": "Platform" | ""}`; empty clears the assignment.
+
+The same grouped sections (name, owner, contact link, items) appear on the
+dashboard and the published static page.
+
+### Announcement distribution list (C5)
+
+- `GET /api/announcements` (admin) → `{"enabled", "page_url",
+  "webhook_url_masked", "has_webhook", "email_recipients",
+  "relay_configured"}`.
+- `POST /api/announcements` (admin + CSRF) — `{"enabled": bool, "page_url":
+  "http(s) URL", "webhook_url": "http(s) URL", "email_recipients":
+  "a@x,b@y" | [..]}`. Email uses the existing `notifications.email.relay`
+  SMTP settings with this recipient list. Each incident/maintenance update
+  queues exactly one `announce_webhook` and/or `announce_email` row in
+  `notification_outbox`, carrying title, status/verb, affected services,
+  update body, next-update/window times and `page_url`.
+
+**Status Codes:** `200 OK` | `400 Bad Request` (invalid URL/email/field) |
+`403 Forbidden` (admin/CSRF).
+
+---
+
 ## Static Page Publishing (Phase 1)
 
 The background publisher (one process, guarded by `instance/.publisher.lock`)
@@ -802,5 +888,5 @@ the export's inline theme/age scripts run in the preview. `Cache-Control: no-sto
 
 ---
 
-*Document version: 1.7 | Last updated: 2026-12-31 | Author: Simar Sahni*
+*Document version: 1.8 | Last updated: 2026-12-31 | Author: Simar Sahni*
 
