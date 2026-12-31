@@ -6,6 +6,10 @@ HEAD.
 
 ## [Unreleased]
 
+_None._
+
+## [1.4.0] - 2026-12-31
+
 Phase 2 of the v3.1 roadmap — the page explains what is happening.
 
 ### Added
