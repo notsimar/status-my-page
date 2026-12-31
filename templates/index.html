@@ -60,6 +60,8 @@
                         </span>
                         {% if item.maintenance and item.maintenance_title %}<span class="maintenance-note">{{ item.maintenance_title }}</span>{% endif %}
                     </div>
+                    {% set show_latency = session_admin %}
+                    {% include "_reliability.html" %}
                     <textarea class="notes-input" placeholder="Add status notes…" maxlength="2000" data-id="{{ item.id }}" spellcheck="true">{{ item.notes }}</textarea>
                     {% if history_enabled %}
                     <button class="btn-history" title="View history" data-id="{{ item.id }}">🕙</button>
@@ -495,6 +497,9 @@
         </form>
         <div id="groupAdminList" class="phase2-list"></div>
 
+        <h2 class="admin-section-title">Reliability &amp; latency publishing</h2>
+        <div id="reliabilityAdmin" class="phase2-list"></div>
+
         <h2 class="admin-section-title">Announcements</h2>
         <form id="announcementForm" class="phase2-form">
             <label><input type="checkbox" id="announceEnabled"> Enabled</label>
@@ -518,5 +523,6 @@
     <script src="/static/js/notifications.js"></script>
     <script src="/static/js/publish.js"></script>
     <script src="/static/js/phase2.js"></script>
+    <script src="/static/js/phase3.js"></script>
 </body>
 </html>

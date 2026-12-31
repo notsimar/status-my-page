@@ -823,6 +823,33 @@ dashboard and the published static page.
 
 ---
 
+## Reliability: Uptime & Latency (Phase 3)
+
+### GET `/api/uptime` (admin)
+
+Returns `{"services": {<name>: {"id", "publish_latency", "uptime_30",
+"uptime_90", "latency_series", "latency_svg"}}}`. Each uptime history has
+`days`, `entries` (one per UTC day with `state` = `up|degraded|down|unknown|maintenance`,
+`uptime_pct`, `avg_latency_ms`, `max_latency_ms`, `total`), plus summary
+`uptime_pct` (None when no known days), `known_days`, `unknown_days`,
+`maintenance_days`. Missing days are `unknown` and never counted as up;
+maintenance days are excluded from the percentage. `latency_series` is the
+30-day daily average series (None for gaps) used to build the inline SVG
+`latency_svg` (no external assets).
+
+**Status Codes:** `200 OK` | `403 Forbidden` (admin)
+
+### POST `/api/items/<item_id>/publish-latency` (admin + CSRF)
+
+`{"enabled": true|false}` — opt one service's latency sparkline onto the
+published static page (R3: admin view first, published per service by choice).
+Also exposed as a per-row toggle in the dashboard Reliability panel.
+
+**Status Codes:** `200 OK` (`{"ok": true, "item_id", "publish_latency"}`) |
+`400 Bad Request` (non-boolean) | `403 Forbidden` | `404 Not Found`.
+
+---
+
 ## Static Page Publishing (Phase 1)
 
 The background publisher (one process, guarded by `instance/.publisher.lock`)
@@ -888,5 +915,5 @@ the export's inline theme/age scripts run in the preview. `Cache-Control: no-sto
 
 ---
 
-*Document version: 1.8 | Last updated: 2026-12-31 | Author: Simar Sahni*
+*Document version: 1.9 | Last updated: 2026-12-31 | Author: Simar Sahni*
 

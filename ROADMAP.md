@@ -1,6 +1,6 @@
 # status-my-page — Roadmap
 
-**Date:** 2026-12-31 · **Baseline commit:** `9f49706` (main) · **Current:** Phase 2 (committed 2026-12-31, after `498aaff`) · **Version:** 3.3
+**Date:** 2026-12-31 · **Baseline commit:** `9f49706` (main) · **Current:** Phase 3 (committed 2026-12-31, after `c29b767`) · **Version:** 3.4
 
 > Supersedes v2.1. That version planned a public, Statuspage-style product.
 > This one plans the product actually wanted: **a standalone admin dashboard
@@ -59,8 +59,12 @@ proxied deployment.
 Measured after Phase 1 (`363976f`, tag `v1.3.0`): `scripts/validate.sh` 22/22,
 904 tests, 87% coverage, 34 routes, CI workflow on Python 3.10–3.14.
 
-Measured after Phase 2 (committed 2026-12-31): 930 tests, 85% coverage,
-54 routes across 8 route modules (none over 500 lines), DB schema v3.
+Measured after Phase 2 (`c29b767`, tag `v1.4.0`): 930 tests, 85% coverage,
+54 routes across route modules (none over 500 lines), DB schema v3.
+
+Measured after Phase 3 (committed 2026-12-31): 944 tests, 85% coverage,
+56 routes, DB schema v4; `_healthcheck_impl.py` split (586 lines +
+`healthcheck_probes.py` 432 lines).
 
 ## 3. At a glance
 
@@ -164,9 +168,9 @@ distribution lists, so double opt-in and unsubscribe handling are unnecessary.
 
 | # | Item | Scope | Acceptance | Size |
 |---|---|---|---|---|
-| **R1** | **Daily rollups** | Per-service daily uptime and latency aggregates kept for a year. Split `_healthcheck_impl.py` (952 lines) [E2] first | Rollups match a hand-computed seeded day and survive sample pruning | M |
-| **R2** | **Uptime history** [F4] | 30/90-day bars and percentages; maintenance excluded; missing data shown as unknown, not as up | Matches rollups; gaps are visible | M |
-| **R3** | **Latency trends** [F5] | Inline SVG sparklines; admin view first, published per service by choice | No external assets | S |
+| **R1** | ~~**Daily rollups**~~ **Done 2026-12-31** (`rollups.py`, DB migration v4 `daily_rollups`; fed incrementally by `metrics.record_sample` and `rebuild_day`; `_healthcheck_impl.py` split into 586 + `healthcheck_probes.py` 432; pinned by `test_phase3.py::TestR1DailyRollups`) | Per-service daily uptime and latency aggregates kept for a year. Split `_healthcheck_impl.py` (952 lines) [E2] first | Rollups match a hand-computed seeded day and survive sample pruning | M |
+| **R2** | ~~**Uptime history**~~ **Done 2026-12-31** (`rollups.uptime_history` + `/api/uptime`; 30/90-day bars in `_reliability.html` on dashboard and published page; pinned by `test_phase3.py::TestR2UptimeHistory` + `D_up1`) | 30/90-day bars and percentages; maintenance excluded; missing data shown as unknown, not as up | Matches rollups; gaps are visible | M |
+| **R3** | ~~**Latency trends**~~ **Done 2026-12-31** (`rollups.sparkline_svg` + `latency_series`; dashboard/admin panel always, published page only when the per-service `publish_latency` flag is enabled via `POST /api/items/<id>/publish-latency`; pinned by `test_phase3.py::TestR3Latency` + `D_spark1`) | Inline SVG sparklines; admin view first, published per service by choice | No external assets | S |
 
 **R1 is a correction to v2.1,** which planned 90-day uptime from
 `healthcheck_samples`. That table keeps 1,440 samples per check: **24 hours** at

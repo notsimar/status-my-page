@@ -17,6 +17,8 @@
         <span class="status-label {{ item.status }}{% if item.maintenance %} maintenance{% endif %}">{{ item.label }}</span>
         {% if item.maintenance and item.maintenance_title %}<span class="maintenance-note">{{ item.maintenance_title }}</span>{% endif %}
     </div>
+    {% set show_latency = item.publish_latency %}
+    {% include "_reliability.html" %}
     {% if item.show_notes and item.notes %}<div class="static-notes">{{ item.notes }}</div>{% endif %}
 </div>
 {% endfor %}

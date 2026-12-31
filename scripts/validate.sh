@@ -103,6 +103,7 @@ mods = ['app','constants','input_filter','healthcheck','statuspage.config','stat
         'statuspage.routes_incidents','statuspage.routes_maintenance','statuspage.routes_templates',
         'statuspage.routes_groups','statuspage.incidents','statuspage.maintenance',
         'statuspage.update_templates','statuspage.groups','statuspage.announcements',
+        'statuspage.rollups','statuspage.routes_uptime','statuspage.healthcheck_probes',
         'statuspage.services',
         'statuspage.healthcheck','statuspage.logging_setup','statuspage.slack',
         'statuspage.metrics','statuspage.notify']
@@ -163,10 +164,10 @@ if [ -n "$COV" ]; then ok "B3 coverage" "total $COV"; else no "B3 coverage" "cou
 # ── C. Contracts ─────────────────────────────────────────────────
 echo "[C] contracts" >&2
 RULES=$("$PY" -c "import app;print(len(list(app.app.url_map.iter_rules())))" 2>/dev/null)
-if [ "$RULES" = "54" ]; then
-  ok "C1 url_map" "54 rules (matches documented contract)"
+if [ "$RULES" = "56" ]; then
+  ok "C1 url_map" "56 rules (matches documented contract)"
 else
-  no "C1 url_map" "got ${RULES:-error}, expected 54"
+  no "C1 url_map" "got ${RULES:-error}, expected 56"
 fi
 
 if "$PY" -c "

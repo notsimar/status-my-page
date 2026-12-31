@@ -17,8 +17,12 @@ def status_page():
     from statuspage import maintenance as maintenance_mod
     import datetime as _dt
 
+    from statuspage import rollups as rollups_mod
+    from statuspage.db import get_connection
+
     raw_items = get_all_status_items()
     now = _dt.datetime.now(_dt.timezone.utc)
+    db_conn = get_connection()
     windows = maintenance_mod.active_and_upcoming(now)
     items = []
     for row in raw_items:
@@ -31,6 +35,14 @@ def status_page():
         item["maintenance"] = bool(win)
         item["maintenance_title"] = win["title"] if win else ""
         item.setdefault("group_name", "")
+        item.setdefault("publish_latency", 0)
+        try:
+            rel = rollups_mod.reliability_for_service(db_conn, item["name"], now)
+        except Exception:
+            rel = {}
+        item["uptime_30"] = rel.get("uptime_30")
+        item["uptime_90"] = rel.get("uptime_90")
+        item["latency_svg"] = rel.get("latency_svg", "")
         items.append(item)
     grouped = groups_mod.grouped_items(items)
     incidents = incidents_mod.list_recent_incidents(limit=10)

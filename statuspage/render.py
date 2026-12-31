@@ -64,6 +64,7 @@ def _overall_badge(items: list[dict]) -> dict:
 VIEWER_ITEM_FIELDS = (
     "id", "name", "status", "label", "notes", "show_notes",
     "group_name", "maintenance", "maintenance_title",
+    "publish_latency", "uptime_30", "uptime_90", "latency_svg",
 )
 
 # Viewer-facing incident fields (C1). Updates expose only body + timestamp.
@@ -78,7 +79,7 @@ VIEWER_MAINTENANCE_FIELDS = (
 )
 
 
-def viewer_item(item, active_maintenance=None, now=None) -> dict:
+def viewer_item(item, active_maintenance=None, now=None, reliability=None) -> dict:
     """Project one status row onto the viewer allowlist.
 
     A note on a green service is internal: the page hides it with CSS but it
@@ -106,6 +107,10 @@ def viewer_item(item, active_maintenance=None, now=None) -> dict:
                     break
         except Exception:
             win = None
+    publish_latency = False
+    if has_notes_key and "publish_latency" in item.keys():
+        publish_latency = bool(item["publish_latency"])
+    rel = reliability or {}
     row = {
         "id": item["id"],
         "name": item["name"],
@@ -116,6 +121,10 @@ def viewer_item(item, active_maintenance=None, now=None) -> dict:
         "group_name": group_name,
         "maintenance": bool(win),
         "maintenance_title": win["title"] if win else "",
+        "publish_latency": publish_latency,
+        "uptime_30": rel.get("uptime_30"),
+        "uptime_90": rel.get("uptime_90"),
+        "latency_svg": (rel.get("latency_svg", "") if publish_latency else ""),
     }
     return {k: row[k] for k in VIEWER_ITEM_FIELDS}
 
@@ -165,7 +174,22 @@ def build_snapshot_from_live(generated_at: str | None = None,
     now_dt = dt.datetime.now(dt.timezone.utc)
     windows = [viewer_maintenance(w) for w in
                maintenance_mod.active_and_upcoming(now_dt)]
-    items = [viewer_item(it, windows, now_dt) for it in get_all_status_items()]
+    from statuspage.db import get_connection
+    from statuspage import rollups as rollups_mod
+    conn = get_connection()
+    try:
+        items = [
+            viewer_item(it, windows, now_dt,
+                        rollups_mod.reliability_for_service(conn, it["name"], now_dt))
+            for it in get_all_status_items()
+        ]
+    finally:
+        try:
+            from flask import has_request_context
+            if not has_request_context():
+                conn.close()
+        except Exception:
+            pass
     incident_rows = [viewer_incident(i) for i in
                      incidents_mod.list_recent_incidents(limit=10)]
     groups = groups_mod.grouped_items(items)

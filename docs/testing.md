@@ -24,7 +24,7 @@ Prove that every guard condition in compound boolean expressions **independently
 |----------|----------|------------|-----------|----------|
 | D3: SecurityGate | statuspage/auth.py (`require_admin`) | `_not_admin() or not _check_csrf() or not _check_mutation_rate(ip)` | Test_D3_SecurityGuard (16 tests across 5 endpoints) | Full MC/DC |
 | D6: CsrfInternalGuard | statuspage/auth.py (`check_csrf`) | `not expected or not hmac.compare_digest(sent, expected)` | Test_D6_CsrfInternalGuard (4 tests) | Full MC/DC |
-| D7: PruneTargetGate | statuspage/db.py L654 (`delete_item`) | `(cfg.get("service") or check_name) == name` | Test_D7_PruneTargetGate (3 tests) | Full MC/DC |
+| D7: PruneTargetGate | statuspage/db.py L681 (`delete_item`) | `(cfg.get("service") or check_name) == name` | Test_D7_PruneTargetGate (3 tests) | Full MC/DC |
 | D8: SlackEnqueueGate | statuspage/slack.py | `not enabled or not webhook_url` | Test_D8_SlackEnqueueGate (3 tests) | Full MC/DC |
 | D9: CsrfMethodGate | statuspage/auth.py | `require_csrf and method not in (GET,HEAD,OPTIONS)` | Test_D9_CsrfMethodGate (4 tests) | Full MC/DC |
 | D10: SlackFlushGate | statuspage/slack.py | `enabled` / `webhook_url` / delivery-ok | Test_D10_SlackFlushGate (4 tests) | Full MC/DC |
@@ -51,20 +51,22 @@ Prove that every guard condition in compound boolean expressions **independently
 | D_nt4: RelayGate | statuspage/notify.py (`normalize_relay`) | security ∈ modes / 1≤port≤65535 / from valid / host⇒from | Test_Dnt4_RelayGate (7 tests) | Full MC/DC |
 | D_nt5: FlushDispatch | statuspage/notify.py (`flush`) | channel routing + per-channel enabled + `attempts < max` | Test_Dnt5_FlushDispatch (6 tests) | Full MC/DC |
 | D_nt6: EmailPrereqGate | statuspage/notify.py (`send_email`) | `not host` / `not recipients` / `not from_addr` | Test_Dnt6_EmailPrereqGate (3 tests) | Full MC/DC |
-| D_seed1: SeedItemFilter | statuspage/db.py L381 (`compute_seed_items`) | `isinstance(n, str) and n.strip()` | Test_D_seed1_SeedItemFilter (4 tests) | Full MC/DC |
+| D_seed1: SeedItemFilter | statuspage/db.py L408 (`compute_seed_items`) | `isinstance(n, str) and n.strip()` | Test_D_seed1_SeedItemFilter (4 tests) | Full MC/DC |
 | D_inc_status: IncidentStatus | statuspage/incidents.py L59 (`_validate_status`) | `not isinstance(status, str) or status not in INCIDENT_STATUSES` | Test_D_inc_status (3 tests) | Full MC/DC |
 | D_mnt_state: MaintenanceState | statuspage/maintenance.py L75 (`_state`) | `if now < start: 'upcoming'; if now <= end: 'active'` | Test_D_mnt_state (4 tests) | Full MC/DC |
 | D_ann_enqueue: AnnounceChannels | statuspage/announcements.py L121 (`_enqueue`) | `if not conf["enabled"]: return; if conf["webhook_url"]; if conf["email_recipients"]` | Test_D_ann_enqueue (4 tests) | Full MC/DC |
 | D_maint_item: MaintenanceItemState | statuspage/render.py L103 (`viewer_item`) | `window.get("state") == "active" and item["name"] in window.get("affected_services", [])` | Test_D_maint_item (4 tests) | Full MC/DC |
+| D_up1: UptimeDayState | statuspage/rollups.py L204 (`uptime_history`) | `uptime_pct >= 100 → up; elif ok == 0 → down; else degraded` | Test_D_up1 (3 tests) | Full MC/DC |
+| D_spark1: SparklineValuesGate | statuspage/rollups.py L248 (`sparkline_svg`) | `if present: ... if val is None: continue` | Test_D_spark1 (3 tests) | Full MC/DC |
 
-**Total: 34 decisions, every one with condition-level proofs (counts are the
+**Total: 36 decisions, every one with condition-level proofs (counts are the
 tests pytest collects per decision class, measured 2026-12-31).
 `test_healthcheck_mc_dc.py` holds 40 tests (38 decision tests + 2 worker-lock
 tests). D3, D6–D13, D_idle1 and D_seed1 live in `test_mc_dc.py`; the Phase 2
 classes (D_inc_status, D_mnt_state, D_ann_enqueue, D_maint_item) live in
 `test_phase2_mc_dc.py`; D_hc* in
 `test_healthcheck_mc_dc.py`; D_nt* in `test_notify_mc_dc.py`; D_mx* in
-`test_metrics_mc_dc.py`. Retired 2026-12-31: D1, D2, D4, D5 — their expressions
+`test_metrics_mc_dc.py`; Phase 3 D_up1/D_spark1 in `test_phase3_mc_dc.py`. Retired 2026-12-31: D1, D2, D4, D5 — their expressions
 were deleted with the YAML runtime-state code; the behaviour they covered is
 pinned by `TestRestartPersistenceRegression` (`test_mc_dc.py`) and
 `TestReorderPersistenceRegression` / `TestSetNotesPersistenceRegression`
@@ -155,8 +157,10 @@ building with status labels. Uses the shared `_FakeSlack` webhook from
 - **test_publish.py (18 tests)**: publisher loop + push targets + page age (P3/P4/P6) — first publish, unchanged/heartbeat, debounce, pending survives restart, backoff, failure keeps previous page and alerts once then recovery, atomic directory write/failure, stub ssh/rsync success, unknown host key refused, remote finalise failure keeps previous page, injection validation, page-age metadata/banner
 - **test_publish_api.py (9 tests)**: publishing API (P5) — status, preview with preview CSP, pause persistence/validation, publish-now configured/unconfigured/failure
 - **test_admin_only.py (9 tests)**: admin-only gate (P7) — anonymous sees only login page/assets, APIs 401, admin bypass, login flow, settings toggle, new-install loopback/admin_only defaults
-- **test_phase2.py (11 tests)**: Phase 2 — C0 route-module sizes/register + 54-rule contract; C1 incident lifecycle/timestamps/page/fingerprint/validation; C2 upcoming/active/ended windows, maintenance state and alert suppression; C3 template CRUD with no publish/announce and client-only picker; C4 group sections identical in dashboard + static page; C5 one outbox message per update with page link, delivery and config validation
+- **test_phase2.py (11 tests)**: Phase 2 — C0 route-module sizes/register + 56-rule contract; C1 incident lifecycle/timestamps/page/fingerprint/validation; C2 upcoming/active/ended windows, maintenance state and alert suppression; C3 template CRUD with no publish/announce and client-only picker; C4 group sections identical in dashboard + static page; C5 one outbox message per update with page link, delivery and config validation
 - **test_phase2_mc_dc.py (15 tests)**: Phase 2 MC/DC decision classes D_inc_status, D_mnt_state, D_ann_enqueue, D_maint_item
+- **test_phase3.py (8 tests)**: Phase 3 — R1 hand-computed daily rollup, sample-pruning survival, incremental recording, retention prune, metrics hook; R2 unknown-not-up + maintenance exclusion + `/api/uptime`; R3 inline SVG without external assets, per-service publish flag controlling the static page, admin dashboard sparkline
+- **test_phase3_mc_dc.py (6 tests)**: Phase 3 MC/DC decision classes D_up1 (uptime day state) and D_spark1 (sparkline values/gaps)
 - **test_static_render.py (19 tests)**: deterministic static renderer (P1) — same snapshot renders identical bytes (only timestamp may differ), configurable/sanitised title, logo MIME by suffix, HTML escaping, no external requests, live page CSP-safe scripts
 - **test_ci_release.py (6 tests)**: CI and release identity (D8) — workflow runs validate on 3.10–3.14, build refuses untagged HEAD, tagged build names tarball from tag
 - **test_dev_setup.py (8 tests)**: dev-setup.sh prompts — defaults on blank input, password-mismatch re-prompt, password kept when declined, hash single-quoted, `.env.local` 0600, values survive `bash source`
@@ -417,7 +421,7 @@ python -m pytest tests/ -v
 
 The structural suite is deliberately **brittle** because it should fail if a guard's logic changes — the condition truth table will no longer match expected outputs. This is intentional: any regression in security guards or restoration logic must surface as a test failure.
 
-**Test suite size: 930 tests** (measured 2026-12-31, Python 3.14.4). Per-module
+**Test suite size: 944 tests** (measured 2026-12-31, Python 3.14.4). Per-module
 coverage below was measured the same day with `pytest-cov` over source only
 (`--cov=app --cov=constants --cov=input_filter --cov=healthcheck --cov=statuspage`);
 total statement coverage is **85%**:
@@ -430,34 +434,37 @@ total statement coverage is **85%**:
 | `statuspage/routes_common.py` | 100% |
 | `statuspage/routes_metrics.py` | 100% |
 | `statuspage/routes_static.py` | 100% |
+| `statuspage/routes_uptime.py` | 100% |
 | `statuspage/services.py` | 99% |
 | `statuspage/metrics.py` | 99% |
 | `statuspage/errors.py` | 96% |
-| `statuspage/render.py` | 96% |
-| `statuspage/routes_public.py` | 96% |
+| `statuspage/healthcheck_probes.py` | 95% |
 | `statuspage/routes_admin.py` | 95% |
 | `statuspage/slack.py` | 94% |
+| `statuspage/routes_public.py` | 94% |
+| `statuspage/render.py` | 93% |
 | `statuspage/auth.py` | 92% |
 | `statuspage/routes_healthcheck.py` | 92% |
 | `statuspage/routes_notifications.py` | 91% |
+| `statuspage/rollups.py` | 91% |
 | `statuspage/routes_incidents.py` | 89% |
-| `statuspage/announcements.py` | 85% |
 | `statuspage/routes_templates.py` | 88% |
-| `statuspage/db.py` | 87% |
-| `statuspage/_healthcheck_impl.py` | 87% |
-| `statuspage/incidents.py` | 86% |
-| `statuspage/routes_maintenance.py` | 70% |
 | `statuspage/routes_publish.py` | 87% |
-| `statuspage/logging_setup.py` | 84% |
+| `statuspage/db.py` | 86% |
+| `statuspage/incidents.py` | 86% |
+| `statuspage/announcements.py` | 85% |
+| `statuspage/_healthcheck_impl.py` | 85% |
 | `statuspage/config.py` | 84% |
+| `statuspage/logging_setup.py` | 84% |
 | `statuspage/routes_groups.py` | 81% |
 | `statuspage/update_templates.py` | 78% |
 | `statuspage/notify.py` | 78% |
 | `statuspage/groups.py` | 73% |
 | `app.py` | 73% |
 | `statuspage/publish.py` | 71% |
+| `statuspage/routes_maintenance.py` | 70% |
 | `statuspage/healthcheck.py` | 67% |
-| `statuspage/maintenance.py` | 62% |
+| `statuspage/maintenance.py` | 63% |
 
 `app.py` (73%) is a composition root: the uncovered lines are the dotenv /
 secret-key branches, the fresh-DB init/migration failure path, the background-start

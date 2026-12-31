@@ -89,7 +89,7 @@ class TestC0RouteSplit:
 
     def test_url_map_contract_and_unique_endpoints(self, A):
         rules = list(A.app.url_map.iter_rules())
-        assert len(rules) == 54
+        assert len(rules) == 56
         endpoints = [r.endpoint for r in rules]
         assert len(endpoints) == len(set(endpoints))
 

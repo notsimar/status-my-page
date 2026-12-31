@@ -51,6 +51,7 @@ from statuspage.routes_incidents import register as register_incident_routes
 from statuspage.routes_maintenance import register as register_maintenance_routes
 from statuspage.routes_templates import register as register_template_routes
 from statuspage.routes_groups import register as register_group_routes
+from statuspage.routes_uptime import register as register_uptime_routes
 from statuspage.auth import (
     init_admin_auth, init_rate_limit_db,
     login_route, logout_route, auth_check_route, csrf_token_route,
@@ -277,6 +278,7 @@ register_incident_routes(app)
 register_maintenance_routes(app)
 register_template_routes(app)
 register_group_routes(app)
+register_uptime_routes(app)
 
 
 # ── Initialize DB and start healthchecks ───────────────────────────

@@ -273,11 +273,38 @@ def _migration_v3(db: sqlite3.Connection) -> None:
     db.commit()
 
 
+def _migration_v4(db: sqlite3.Connection) -> None:
+    """Phase 3: daily per-service rollups (R1) + per-service publish_latency (R3)."""
+    db.execute(
+        """CREATE TABLE IF NOT EXISTS daily_rollups (
+            service       TEXT NOT NULL,
+            day           TEXT NOT NULL,
+            total         INTEGER NOT NULL DEFAULT 0,
+            ok            INTEGER NOT NULL DEFAULT 0,
+            latency_sum   REAL NOT NULL DEFAULT 0,
+            latency_count INTEGER NOT NULL DEFAULT 0,
+            latency_max   REAL NOT NULL DEFAULT 0,
+            PRIMARY KEY (service, day)
+        )"""
+    )
+    db.execute(
+        "CREATE INDEX IF NOT EXISTS idx_daily_rollups_day ON daily_rollups (day)"
+    )
+    try:
+        db.execute(
+            "ALTER TABLE status_items ADD COLUMN publish_latency "
+            "INTEGER NOT NULL DEFAULT 0")
+    except sqlite3.OperationalError:
+        pass  # column already exists
+    db.commit()
+
+
 # (version, label, apply). Append new steps; never edit a shipped one.
 MIGRATIONS: list[tuple[int, str, Callable[[sqlite3.Connection], None]]] = [
     (1, "baseline schema including outboxes and rate limits", _migration_v1),
     (2, "publisher state table", _migration_v2),
     (3, "incidents, maintenance, templates, service groups", _migration_v3),
+    (4, "daily reliability rollups and publish_latency flag", _migration_v4),
 ]
 SCHEMA_VERSION = MIGRATIONS[-1][0]
 

@@ -517,6 +517,19 @@ Each update queues one message per enabled channel in the existing durable
 outbox, linking to `page_url`. Email announcements use the SMTP relay settings
 from `notifications.email.relay` (configure them in Webhook & Email Alerts).
 
+### Reliability history and latency trends (Phase 3)
+
+Daily per-service rollups (`daily_rollups`) are recorded automatically as
+healthcheck samples arrive and kept for 365 days, so uptime figures survive the
+24-hour raw-sample window. The dashboard shows 30-day bars and 30d/90d uptime
+percentages per service (maintenance days excluded, missing days shown as
+unknown rather than up) and admins see latency sparklines; the published static
+page shows uptime bars too, and shows a service's latency sparkline only when
+opted in per service from the dashboard Reliability panel (or
+`POST /api/items/<item_id>/publish-latency`). All SVG is inline — no external
+assets. Rollups live in the SQLite database, so existing `scripts/backup.sh`
+database backups include them.
+
 **Docker note:** the image still binds `0.0.0.0` inside the container (required
 for published ports); the loopback default applies to `install.sh`/`start.sh`.
 The image seeds the shipped `config.yaml`, so a fresh container volume starts

@@ -55,6 +55,10 @@ HEALTHCHECK_LOCK_REFRESH_SECONDS = 30
 # so one chatty check (short interval) cannot evict every other check's
 # samples — same reasoning as MAX_HISTORY_PER_ITEM being per item.
 MAX_SAMPLES_PER_CHECK = 1440      # 24h of samples at a 60s interval
+# Phase 3 (R1/R2): daily per-service rollups survive sample pruning for a year.
+DAILY_ROLLUP_RETENTION_DAYS = 365
+UPTIME_HISTORY_DAYS = (30, 90)    # R2 bars/percentages
+SPARKLINE_DAYS = 30               # R3 latency trend window
 METRICS_WINDOW_DEFAULT_MIN = 60   # default aggregation window for /api/metrics
 METRICS_MAX_WINDOW_MIN = 10080    # 7d cap on the requested window (bounds the scan)
 

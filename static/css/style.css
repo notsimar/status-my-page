@@ -1106,3 +1106,16 @@ body.admin .btn-history-clear { display: flex; }
 .phase2-list { display: flex; flex-direction: column; gap: 0.35rem; margin-bottom: 1rem; }
 .phase2-row { font-size: 0.9rem; padding: 0.35rem 0.5rem; border: 1px solid rgba(255,255,255,0.08); border-radius: 6px; }
 .status-dot.maintenance { background: #3b82f6; }
+
+/* Phase 3: uptime bars + latency sparklines */
+.reliability { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; width: 100%; margin-top: 0.35rem; }
+.uptime-bars { display: inline-flex; gap: 1px; align-items: flex-end; height: 14px; }
+.uptime-bar { display: inline-block; width: 4px; height: 14px; border-radius: 1px; background: rgba(255,255,255,0.12); }
+.uptime-bar.state-up { background: #22c55e; }
+.uptime-bar.state-degraded { background: #f59e0b; }
+.uptime-bar.state-down { background: #ef4444; }
+.uptime-bar.state-maintenance { background: #3b82f6; }
+.uptime-bar.state-unknown { background: rgba(255,255,255,0.10); }
+.uptime-summary { color: var(--text-muted); font-size: 0.78rem; }
+.latency-trend { display: inline-flex; color: var(--text-muted); }
+.latency-sparkline { display: block; }

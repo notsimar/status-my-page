@@ -81,7 +81,7 @@
 | **Domain Logic**       | `toggle_item()`, `set_notes()`, `reorder_items()` etc. (in `statuspage/services.py`)              | Core business operations, state transitions             |
 | **Background Workers** | healthcheck worker (`statuspage/_healthcheck_impl.py`), alert outbox drainer (`statuspage/notify.py`), static-page publisher (`statuspage/publish.py`) — each single-instance via an fcntl lock | Polling of healthcheck endpoints (curl/ping/tcp/soap), durable alert delivery, and change-driven static-page publishing |
 | **Static Renderer**    | `statuspage/render.py` + `templates/static_page.html` / `static_fragment.html`                    | Pure snapshot → HTML rendering, viewer allowlist, page-age metadata                              |
-| **Persistence**        | SQLite (WAL) — `status_items`, `status_history`, `healthcheck_samples`, `notification_outbox`, `slack_outbox`, `publish_state`, `rate_limits` — YAML config, JSON archive snapshots | Data storage, versioned migrations (`PRAGMA user_version`), backup |
+| **Persistence**        | SQLite (WAL) — `status_items`, `status_history`, `healthcheck_samples`, `daily_rollups`, `notification_outbox`, `slack_outbox`, `publish_state`, `incidents`, `incident_updates`, `maintenance_windows`, `update_templates`, `service_groups`, `rate_limits` — YAML config, JSON archive snapshots | Data storage, versioned migrations (`PRAGMA user_version`), backup |
 
 ### 1.3 Design Decisions
 
@@ -91,7 +91,7 @@
 4. **Config-driven seed data** — Service names in `config.yaml` act as read-only provisioning input; new items are inserted into SQLite on startup.
 5. **Database as Single Source of Truth** — Runtime mutations (status, notes, reorder, items, history) are maintained directly in SQLite.
 6. **Polling-free UI** — A prior SSE broadcast layer was removed; the client updates the DOM in response to each successful mutation (no long-lived connections holding gunicorn prefork slots). External consumers (uptime monitors, IFTTT, other dashboards) poll the public `GET /api/status` JSON endpoint.
-7. **Package layout (`app.py` + `statuspage/`)** — `app.py` is a thin composition root (Flask app factory, route registration, security headers, bootstrap); each concern lives in `statuspage/`: `config.py` (parsing + migration + runtime state), `db.py` (schema + history), `services.py` (domain ops), `routes_*.py` (HTTP handlers, one cohesive module each exposing `register(app)`: public, admin, healthcheck, metrics, notifications, static, publish, incidents, maintenance, templates, groups — the old 900-line `routes.py` was split in C0), `incidents.py`/`maintenance.py`/`update_templates.py`/`groups.py`/`announcements.py` (Phase 2 content),
+7. **Package layout (`app.py` + `statuspage/`)** — `app.py` is a thin composition root (Flask app factory, route registration, security headers, bootstrap); each concern lives in `statuspage/`: `config.py` (parsing + migration + runtime state), `db.py` (schema + history), `services.py` (domain ops), `routes_*.py` (HTTP handlers, one cohesive module each exposing `register(app)`: public, admin, healthcheck, metrics, notifications, static, publish, incidents, maintenance, templates, groups, uptime — the old 900-line `routes.py` was split in C0), `incidents.py`/`maintenance.py`/`update_templates.py`/`groups.py`/`announcements.py` (Phase 2 content), `rollups.py` (Phase 3 daily rollups, uptime history, sparklines), `healthcheck_probes.py` (pure healthcheck parser/probes split out of `_healthcheck_impl.py`),
 `statuspage/render.py` (deterministic static-page renderer: pure snapshot →
 HTML, plus viewer content allowlist), `publish.py` (background publisher,
 atomic directory/rsync push targets, publish state), `auth.py` (session/CSRF/rate-limit/lockout), `healthcheck.py` (integration facade; implementation in `statuspage/_healthcheck_impl.py`), `slack.py` (notification outbox), `logging_setup.py` (structured logs). `constants.py` holds shared tunables. The repo-root `healthcheck.py` is a compatibility alias so `import healthcheck` keeps working for tests and tooling.
@@ -400,6 +400,35 @@ render_static_page(snapshot)  ──►  push_html(html, destination)
   rows into `notification_outbox` — one per update per enabled channel — with
   the configured `page_url`. `notify.flush()` delivers them with the same
   retry/outbox semantics; email reuses the `notifications.email.relay` relay.
+
+---
+
+## 5.3 Reliability: Rollups, Uptime History and Sparklines (Phase 3)
+
+- **R1 daily rollups:** `daily_rollups` (migration v4), keyed `(service, day)`
+  with `total`, `ok`, `latency_sum`, `latency_count`, `latency_max`.
+  `metrics.record_sample()` folds each probe sample into the rollup before the
+  24h sample window can prune it; `rollups.rebuild_day()` recomputes a day
+  from present samples. Rows older than 365 days are pruned on write.
+  `_healthcheck_impl.py` was split so the worker stays under the size budget:
+  pure parsing/validation/probe helpers + `aggregate_service_status` live in
+  `healthcheck_probes.py`, re-imported into the worker namespace to preserve
+  the single-module `healthcheck` shim contract.
+- **R2 uptime history:** `rollups.uptime_history(conn, service, days=30|90)`
+  emits one entry per UTC day: `up` (100%), `degraded` (partial), `down`
+  (0 ok), `unknown` (no rollup row/zero samples) or `maintenance` (day overlaps
+  a maintenance window affecting the service — excluded from the percentage).
+  Unknown days are never treated as up; the summary reports `uptime_pct` over
+  known days plus `known_days`/`unknown_days`/`maintenance_days`. The dashboard
+  and static snapshot carry `uptime_30`/`uptime_90` and render bars in
+  `templates/_reliability.html`; `GET /api/uptime` exposes the same to admins.
+- **R3 latency sparklines:** `rollups.latency_series()` + pure
+  `sparkline_svg()` produce an inline SVG polyline (gaps skipped, no external
+  assets; only internally generated numeric coordinates are marked `| safe`
+  in the template). The dashboard/admin panel shows it for every service; the
+  published page shows it only when the service's `publish_latency` flag is
+  enabled (`POST /api/items/<id>/publish-latency`), so the admin view comes
+  first and publishing is a per-service choice.
 
 ---
 

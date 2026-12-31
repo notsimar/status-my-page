@@ -153,6 +153,10 @@ def record_sample(conn, *, check_name: str, service: str, check_type: str,
         ")",
         (check_name, check_name, keep),
     )
+    # Phase 3 R1: fold this attempt into the daily per-service rollup before
+    # the sample can age out of the 24h raw-sample window.
+    from statuspage import rollups
+    rollups.record_sample(conn, service, started_at, ok, latency_ms)
 
 
 # ── Aggregation ─────────────────────────────────────────────────────

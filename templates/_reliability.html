@@ -1,0 +1,17 @@
+{% if item.uptime_30 %}
+<div class="reliability" data-service="{{ item.name }}">
+    <div class="uptime-bars" role="img" aria-label="30-day uptime history for {{ item.name }}">
+        {% for entry in item.uptime_30.entries %}
+        <span class="uptime-bar state-{{ entry.state }}" title="{{ entry.day }}: {% if entry.uptime_pct is not none %}{{ entry.uptime_pct }}%{% else %}{{ entry.state }}{% endif %}"></span>
+        {% endfor %}
+    </div>
+    <div class="uptime-summary">
+        30d: {% if item.uptime_30.uptime_pct is not none %}{{ item.uptime_30.uptime_pct }}%{% else %}—{% endif %}
+        {% if item.uptime_90 %}· 90d: {% if item.uptime_90.uptime_pct is not none %}{{ item.uptime_90.uptime_pct }}%{% else %}—{% endif %}{% endif %}
+        {% if item.uptime_30.unknown_days %}· {{ item.uptime_30.unknown_days }} unknown{% endif %}
+    </div>
+    {% if show_latency and item.latency_svg %}
+    <div class="latency-trend" title="30-day average latency">{{ item.latency_svg | safe }}</div>
+    {% endif %}
+</div>
+{% endif %}

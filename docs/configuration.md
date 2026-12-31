@@ -171,6 +171,24 @@ announcements:
   `page_url`, `occurred`. Mentioned in `GET/POST /api/announcements` (admin).
 - Disabled by default; nothing is queued while `enabled: false`.
 
+#### Reliability storage (Phase 3)
+
+No new config keys are required:
+
+- **Daily rollups** live in SQLite `daily_rollups` (DB migration v4), keyed
+  `(service, day)` for the UTC day, and are kept for 365 days
+  (`DAILY_ROLLUP_RETENTION_DAYS`). They are updated as each probe sample is
+  recorded and survive the per-check 24h `healthcheck_samples` pruning;
+  `statuspage.rollups.rebuild_day(conn, day)` recomputes a day from present
+  samples.
+- **Per-service latency publishing** is a column on `status_items`
+  (`publish_latency`, default 0), toggled from the dashboard Reliability
+  panel or `POST /api/items/<item_id>/publish-latency`; the dashboard/admin
+  always shows sparklines, the published page only for opted-in services.
+- Uptime windows are 30 and 90 days (`UPTIME_HISTORY_DAYS`), sparkline window
+  30 days (`SPARKLINE_DAYS`). Maintenance days are excluded from uptime
+  percentages and missing days are reported as `unknown`.
+
 
 #### `healthchecks` (optional)
 - **Type:** Dictionary keyed by **check name** (not by service — see below)
