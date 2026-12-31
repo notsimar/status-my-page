@@ -79,8 +79,9 @@
 | **Web Server**         | Flask app with gunicorn or werkzeug dev server                                                    | HTTP routing, session management, response generation                                           |
 | **Validation Gate**    | `require_admin()` guard chain (in `statuspage/auth.py`: session check, `check_csrf`, `check_mutation_rate`) | Security guards applied before any mutation; uniform 403 + `X-Auth-Error` header |
 | **Domain Logic**       | `toggle_item()`, `set_notes()`, `reorder_items()` etc. (in `statuspage/services.py`)              | Core business operations, state transitions             |
-| **Background Workers** | healthcheck worker thread (`statuspage/_healthcheck_impl.py`, facade in `statuspage/healthcheck.py`) | Polling of healthcheck endpoints (curl/ping/tcp/soap) and automatic status transitions      |
-| **Persistence**        | SQLite (WAL), YAML config, JSON archive snapshots                                                 | Data storage and backup                                                                         |
+| **Background Workers** | healthcheck worker (`statuspage/_healthcheck_impl.py`), alert outbox drainer (`statuspage/notify.py`), static-page publisher (`statuspage/publish.py`) — each single-instance via an fcntl lock | Polling of healthcheck endpoints (curl/ping/tcp/soap), durable alert delivery, and change-driven static-page publishing |
+| **Static Renderer**    | `statuspage/render.py` + `templates/static_page.html` / `static_fragment.html`                    | Pure snapshot → HTML rendering, viewer allowlist, page-age metadata                              |
+| **Persistence**        | SQLite (WAL) — `status_items`, `status_history`, `healthcheck_samples`, `notification_outbox`, `slack_outbox`, `publish_state`, `rate_limits` — YAML config, JSON archive snapshots | Data storage, versioned migrations (`PRAGMA user_version`), backup |
 
 ### 1.3 Design Decisions
 
@@ -96,6 +97,9 @@ HTML, plus viewer content allowlist), `publish.py` (background publisher,
 atomic directory/rsync push targets, publish state), `auth.py` (session/CSRF/rate-limit/lockout), `healthcheck.py` (integration facade; implementation in `statuspage/_healthcheck_impl.py`), `slack.py` (notification outbox), `logging_setup.py` (structured logs). `constants.py` holds shared tunables. The repo-root `healthcheck.py` is a compatibility alias so `import healthcheck` keeps working for tests and tooling.
    - *History:* an unfinished modular split (`routes_public.py`, `_healthcheck_{parsing,probing,worker}.py`) once sat in this package; nothing imported it, so it was **deleted** (2026-09-01, commit `9a98f46`). `ROUTES_REFACTOR_APPROACH.md` remains the tracking doc should the split ever be revisited.
 8. **Healthchecks are validated at registration** — `type` must be one of `curl|ping|tcp|soap`; URLs/hosts go through `_safe_url`/`_safe_host` guards and numeric fields are bound-checked before the config is rewritten.
+9. **Deterministic static renderer** — `render_static_page(snapshot)` is pure (no I/O, no clock; the timestamp is part of the snapshot) over Jinja templates with autoescaping, so the same state renders identical bytes apart from the timestamp. Only `VIEWER_ITEM_FIELDS` can leave the dashboard; notes on green services are internal and omitted from the source. CSS is the only `| safe` block.
+10. **State-compare publisher** — a background loop fingerprints the rendered state (excluding the timestamp) against the last successful publish, debounces changes, retries failures with backoff, and heartbeats on schedule. Pushing is atomic per destination: temp file + `os.replace` for a directory target; rsync to a remote temp name + `mv` for SSH with `StrictHostKeyChecking=yes`, a pinned known-hosts file, a dedicated key and `IdentitiesOnly=yes`. Only the holder of `instance/.publisher.lock` publishes. State lives in `publish_state`.
+11. **Private by default for new installs** — `settings.admin_only` gates anonymous reads behind the login page (shipped `true` with a loopback bind; existing installs opt in). `STATUS_TRUST_PROXY` accepts a trusted proxy IP/CIDR allowlist and feeds one `client_ip()` resolver to logs, login lockout and mutation limits (XFF walked right-to-left, skipping trusted hops).
 
 ---
 
@@ -104,12 +108,16 @@ atomic directory/rsync push targets, publish state), `auth.py` (session/CSRF/rat
 ### 2.1 Application Bootstrap
 
 ```
-1. Parse config.yaml via yaml.safe_load()
+1. Parse config.yaml via yaml.safe_load() (path overridable with STATUS_CONFIG_PATH)
 2. Validate `items` array — list of configured strings
 3. migrate_db() — apply versioned schema migrations on an existing DB
    (init_db() on a brand-new DB: migrate + sync items from config into DB)
-4. Healthcheck worker: _parse_healthchecks() → start_healthchecks()
+4. init_rate_limit_db() — rehydrate persisted lockout/mutation state
+5. Healthcheck worker: _parse_healthchecks() → start_healthchecks()
    spawns the daemon worker thread if any healthcheck is configured
+6. Alert drainer: start_notifier() (single process via instance/.notify.lock)
+7. Publisher: start_publisher() (single process via instance/.publisher.lock;
+   the loop is idle while publishing.enabled is false)
 ```
 
 ### 2.2 Request Lifecycle
@@ -118,6 +126,8 @@ atomic directory/rsync push targets, publish state), `auth.py` (session/CSRF/rat
 
 ```
 GET /
+  → _enforce_admin_only(): if settings.admin_only and no admin session
+      → render templates/login.html only (no status data)
   → ensure live config is loaded
   → db.execute('SELECT * FROM status_items ORDER BY position')
   → Merge SQL rows with runtime notes/state
@@ -311,6 +321,52 @@ worker loop (one thread, fcntl-locked to a single instance)
 
 ---
 
+## 5.1 Static Page Rendering & Publishing (Phase 1)
+
+```
+DB + config + CSS + logo + title
+        │  build_snapshot_from_live()
+        ▼
+snapshot  ── content_fingerprint() ──► compare with publish_state.last_hash
+        │                                      │
+        │                                      ├─ equal & heartbeat due → react?
+        │                                      ├─ different → debounce → publish
+        ▼                                      ▼
+render_static_page(snapshot)  ──►  push_html(html, destination)
+  (pure Jinja, 2 templates)          ├─ directory: temp + fsync + os.replace
+                                     └─ ssh: rsync to temp name + ssh mv
+```
+
+- **Snapshot & allowlist:** `viewer_item()` projects each row onto `id, name,
+  status, label, notes, show_notes`; green-service notes are dropped.
+  `statuspage/render.py` renders `templates/static_page.html` (which includes
+  `static_fragment.html`) with autoescaping. `generated_at`/`generated_iso`,
+  `stale_after_seconds` and `reload_seconds` travel in the snapshot.
+- **Publisher (`statuspage/publish.py`):** `maybe_publish()` debounces a changed
+  fingerprint (`pending_hash`/`pending_since` in DB state), retries failures with
+  exponential backoff up to `retry_max_seconds`, publishes immediately on first
+  run, and forces a heartbeat republish after `heartbeat_seconds`. Manual
+  `publish_once(force=True, manual=True)` bypasses pause. One failure transition
+  enqueues one alert to the webhook/email outbox; the next success enqueues one
+  recovery notice (`alert_state` in state).
+- **Push targets:** directory writes into the destination directory and
+  `os.replace`s over `<filename>`; SSH runs `rsync -az --chmod=F0644` over
+  `ssh` with the dedicated key and pinned `UserKnownHostsFile`, uploading to
+  `<path>.tmp-<pid>` and finalising with a remote `mv -f` (cleanup `rm -f` on
+  failure). Host/user/path/filename are validated against option injection.
+- **Admin API (`statuspage/routes_publish.py`):** `GET /api/publish`,
+  `POST /api/publish/now`, `POST /api/publish/pause`,
+  `GET /api/publish/preview`. Preview sets its own permissive CSP so the
+  export's inline scripts run; `app.security_headers` only sets the strict
+  dashboard CSP when a response has not already set one.
+- **Page age (P6):** the published page embeds the generation timestamp and
+  stale threshold; its inline script shows a local "as of" time, unhides the
+  stale banner once `Date.now() - generated` exceeds the threshold (no server
+  involvement, so it works with the dashboard down), and reloads itself every
+  `reload_seconds`.
+
+---
+
 ## 6. Security Architecture
 
 ### 6.1 Threat Model
@@ -327,6 +383,10 @@ worker loop (one thread, fcntl-locked to a single instance)
 | SQL Injection                     | Parameterized queries (`?` placeholders); no string interpolation into SQL                                                          | `statuspage/db.py`, `services.py`                   |
 | Plaintext password disclosure     | Only scrypt hashes in `.env` / config; never logged or returned                                                                     | `auth.py`, `config.py` `_base` filtering            |
 | Configuration exposure            | `_base.admin` (hash + secret) filtered from exposed config; `.env` is 0600                                                          | `config.py` `load_config()`                          |
+| Internal detail leaking to viewers | Static export and published page are built from the `VIEWER_ITEM_FIELDS` allowlist; green-service notes never enter the snapshot or HTML | `statuspage/render.py` `viewer_item()`               |
+| Anonymous read of dashboard data  | `settings.admin_only` before-request gate returns only `templates/login.html` + static assets; other reads are `401` JSON             | `app.py` `_enforce_admin_only()`, `routes.py`        |
+| Spoofed client IP behind proxy    | `STATUS_TRUST_PROXY` is an explicit proxy IP/CIDR allowlist; XFF is walked right-to-left skipping trusted hops and validated as an IP; one `client_ip()` feeds logs and rate limits | `logging_setup.py` `client_ip()`                     |
+| Malicious publish destination     | Destination host/user/path/filename validated (no option injection/whitespace); SSH uses `StrictHostKeyChecking=yes`, pinned known-hosts, `IdentitiesOnly=yes`, `BatchMode=yes`, argv lists (no shell) | `statuspage/publish.py`                              |
 | SSRF via healthcheck URLs         | `_safe_url` (http/https only, no userinfo, host allowlist of TLDs) + curl `--proto-redir` pinned to http/https; `_safe_host` for ping/tcp | `config.py` validation, `healthcheck.py` dispatch   |
 | Healthcheck DoS                   | per-check timeout + worker-thread cap + curl `--max-time` / `--max-redirs`                                                            | `healthcheck.py`, `constants.py`                    |
 

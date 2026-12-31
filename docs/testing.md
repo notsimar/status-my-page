@@ -24,7 +24,7 @@ Prove that every guard condition in compound boolean expressions **independently
 |----------|----------|------------|-----------|----------|
 | D3: SecurityGate | statuspage/auth.py (`require_admin`) | `_not_admin() or not _check_csrf() or not _check_mutation_rate(ip)` | Test_D3_SecurityGuard (16 tests across 5 endpoints) | Full MC/DC |
 | D6: CsrfInternalGuard | statuspage/auth.py (`check_csrf`) | `not expected or not hmac.compare_digest(sent, expected)` | Test_D6_CsrfInternalGuard (4 tests) | Full MC/DC |
-| D7: PruneTargetGate | statuspage/db.py L577 (`delete_item`) | `(cfg.get("service") or check_name) == name` | Test_D7_PruneTargetGate (3 tests) | Full MC/DC |
+| D7: PruneTargetGate | statuspage/db.py L589 (`delete_item`) | `(cfg.get("service") or check_name) == name` | Test_D7_PruneTargetGate (3 tests) | Full MC/DC |
 | D8: SlackEnqueueGate | statuspage/slack.py | `not enabled or not webhook_url` | Test_D8_SlackEnqueueGate (3 tests) | Full MC/DC |
 | D9: CsrfMethodGate | statuspage/auth.py | `require_csrf and method not in (GET,HEAD,OPTIONS)` | Test_D9_CsrfMethodGate (4 tests) | Full MC/DC |
 | D10: SlackFlushGate | statuspage/slack.py | `enabled` / `webhook_url` / delivery-ok | Test_D10_SlackFlushGate (4 tests) | Full MC/DC |
@@ -51,7 +51,7 @@ Prove that every guard condition in compound boolean expressions **independently
 | D_nt4: RelayGate | statuspage/notify.py (`normalize_relay`) | security ∈ modes / 1≤port≤65535 / from valid / host⇒from | Test_Dnt4_RelayGate (7 tests) | Full MC/DC |
 | D_nt5: FlushDispatch | statuspage/notify.py (`flush`) | channel routing + per-channel enabled + `attempts < max` | Test_Dnt5_FlushDispatch (6 tests) | Full MC/DC |
 | D_nt6: EmailPrereqGate | statuspage/notify.py (`send_email`) | `not host` / `not recipients` / `not from_addr` | Test_Dnt6_EmailPrereqGate (3 tests) | Full MC/DC |
-| D_seed1: SeedItemFilter | statuspage/db.py L304 (`compute_seed_items`) | `isinstance(n, str) and n.strip()` | Test_D_seed1_SeedItemFilter (4 tests) | Full MC/DC |
+| D_seed1: SeedItemFilter | statuspage/db.py L316 (`compute_seed_items`) | `isinstance(n, str) and n.strip()` | Test_D_seed1_SeedItemFilter (4 tests) | Full MC/DC |
 
 **Total: 30 decisions, every one with condition-level proofs (counts are the
 tests pytest collects per decision class, measured 2026-12-31).

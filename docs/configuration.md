@@ -36,7 +36,7 @@ _base:
     # NOTE: Never store plaintext passwords here. 
     # The STATUS_ADMIN_PASS_HASH environment variable is REQUIRED (no fallback).
   server:
-    host: "0.0.0.0"            # Bind address (use "127.0.0.1" for localhost-only)
+    host: "127.0.0.1"          # Shipped default is loopback; "0.0.0.0" only behind a proxy/firewall
     port: 8920                 # Listening port
     secret_key_env: STATUS_SECRET_KEY  # Env var name containing Flask session signing key
 

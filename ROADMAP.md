@@ -1,6 +1,6 @@
 # status-my-page — Roadmap
 
-**Date:** 2026-12-31 · **Baseline commit:** `9f49706` (main) · **Version:** 3.1
+**Date:** 2026-12-31 · **Baseline commit:** `9f49706` (main) · **Current:** `363976f` · **Version:** 3.2
 
 > Supersedes v2.1. That version planned a public, Statuspage-style product.
 > This one plans the product actually wanted: **a standalone admin dashboard
@@ -51,9 +51,14 @@ download remains available. Publishing stays dormant until
 | Running the admin app without a public page | Shipped (P7): `settings.admin_only` (default true for new installs, loopback bind); existing installs opt in |
 | Incidents, maintenance windows | Missing |
 
-Measured at the baseline: `scripts/validate.sh` 22/22, 808 tests, 89% coverage,
-30 routes, no CI. **The gate passes with every Phase 0 defect present**: it
-tests a fresh checkout, not upgrades, multiple workers or a proxied deployment.
+Measured at the baseline (`9f49706`): `scripts/validate.sh` 22/22, 808 tests,
+89% coverage, 30 routes, no CI. **The gate passed with every Phase 0 defect
+present**: it tests a fresh checkout, not upgrades, multiple workers or a
+proxied deployment.
+
+Measured after Phase 1 (`363976f`): `scripts/validate.sh` 22/22, 904 tests,
+87% coverage, 34 routes, CI workflow on Python 3.10–3.14, tree clean and synced
+at tag/branch head.
 
 ## 3. At a glance
 

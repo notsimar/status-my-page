@@ -3,6 +3,12 @@
 Review scope: full system (`app.py`, `statuspage/`, `healthcheck`, templates, deploy).
 **Source:** `~/Developer/status-my-page/` @ commit `537148b` (re-baselined 2026-12-31; original review at `8f84374`, 2026-12-20).
 
+> **Superseded — kept as a historical review (2026-12-31).** The findings below
+> describe commit `537148b`. Phase 0 fixed D1–D8 (commit `3dae037`, tag
+> `v1.2.0`) and Phase 1 shipped P1–P7 (commits `8bdb0c9` and `363976f`); see
+> `ROADMAP.md` for the current state and `docs/` for the up-to-date contracts.
+> Line counts and the 30-route figure in this review predate both phases.
+
 > **Post-review status (2026-09-01):** the unfinished modular split that
 > `ROUTES_REFACTOR_APPROACH.md` tracked — `statuspage/routes_public.py`,
 > `_healthcheck_parsing.py`, `_healthcheck_probing.py`, `_healthcheck_worker.py` —

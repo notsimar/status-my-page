@@ -492,6 +492,8 @@ it works even when the dashboard and publisher are down.
 
 **Docker note:** the image still binds `0.0.0.0` inside the container (required
 for published ports); the loopback default applies to `install.sh`/`start.sh`.
+The image seeds the shipped `config.yaml`, so a fresh container volume starts
+with `settings.admin_only: true` — log in at the mapped URL.
 
 ---
 
@@ -569,8 +571,10 @@ scrape_configs:
 
 The same data as JSON is available to an authenticated admin at
 `GET /api/metrics` (`?window=<minutes>`, `?check=<name>`). For a simple
-up/down probe without a token, `GET /api/status` still returns the lightweight
-public JSON (`id`/`name`/`status`/`notes`).
+up/down probe without a token, `GET /api/status` returns the lightweight JSON
+(`id`/`name`/`status`/`notes`) when the dashboard is public; with
+`settings.admin_only: true` (the new-install default) it requires the admin
+session (`401` otherwise).
 
 ### Log Rotation
 

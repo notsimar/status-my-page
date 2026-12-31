@@ -1,17 +1,21 @@
 # status-my-page
 
-> 🌐 Personal service status dashboard with 3-state health indicators, persistent history, mobile-responsive dark theme, and deploy scripts. View-only by default — admin login required to manage.
+> 🌐 Personal service status dashboard with 3-state health indicators, persistent history, mobile-responsive dark theme, deploy scripts, and a self-publishing static status page for internal users. Admin login is required to manage it, and new installs are private by default.
 
 ## ✨ Features
 
 - **3-State Status System**: Click services to cycle 🟢 Operational → 🟡 Degraded → 🔴 Outage
-- **Smart Notes**: Auto-show hidden notes only for degraded/outage states, auto-hide on green
+- **Smart Notes**: Auto-show notes only for degraded/outage states; notes on a green service are internal and are omitted from the exported page source (viewer allowlist), not just hidden with CSS
 - **Status History**: Every toggle and notes update is timestamped — enable the 🕙 history panel (admin → Page Settings) to see the full change timeline per service
 - **Dark/Light Theme UI**: User-selectable theme (per-browser, no first-paint flash), responsive layout (≤640px & ≤425px breakpoints), mobile-first CSS with proper touch targets
-- **Admin Controls**: Session-based auth, drag-and-drop reorder, inline rename, add/delete items, auto-saving notes, static page export
+- **Admin Controls**: Session-based auth, drag-and-drop reorder, inline rename, add/delete items, auto-saving notes, publishing panel (Preview / Publish now / Pause), static page export
+- **Admin-Only Dashboard**: `settings.admin_only` puts `/`, `/api/status`, history and other anonymous reads behind login — anonymous visitors get only the login page. New installs ship `admin_only: true` and bind `127.0.0.1` (reach it through an SSH tunnel); existing installs opt in from Page Settings
 - **Healthchecks**: Background probing via HTTP/HTTPS (`curl`), TCP, ICMP (`ping`), and SOAP with custom failure/degraded keywords and service linking. Several checks of different kinds can target one service (e.g. ICMP + HTTP + TCP) — the service reports the **worst** of them, so a passing check never masks a failing one
-- **Static Page Export**: One-click standalone HTML export with inlined CSS for CDN/mass-delivery hosting
+- **Static Page Export & Automatic Publishing**: One deterministic Jinja renderer (`statuspage/render.py`) produces a standalone page (inlined CSS/logo, correct logo MIME type, configurable `title:`, no external requests). A background publisher pushes it on change (debounced) and on a heartbeat to an atomic **directory** target or **rsync over SSH** (pinned host key), with one process publishing, persisted pending state, one failure alert + recovery notice, a Preview/Publish now/Pause panel, and a stale-page banner driven only by the page's embedded timestamp
 - **Config-Driven**: `config.yaml` provides read-only provisioning input for services, credentials, and initial healthcheck definitions
+- **Versioned DB Migrations**: Schema changes (`PRAGMA user_version`, `MIGRATIONS` in `statuspage/db.py`) are applied idempotently on every startup under a cross-process lock, so upgrades to existing databases gain new tables without a fresh install
+- **Proxy-Aware Rate Limits & Logs**: `STATUS_TRUST_PROXY` accepts an IP/CIDR allowlist of proxy peers and resolves one client IP for access logs and login/mutation limits (right-to-left XFF walk, safe with appending proxies)
+- **Durable Backup/Restore**: `scripts/backup.sh` archives the SQLite database and `config.yaml` together (both `0600`), restores both, and prunes the pair
 - **Database Persistence**: SQLite (`instance/status.db`) is the single source of truth for all service items, statuses, notes, positions, and mutation history
 - **Auto-Archival & Backups**: Pre-reset JSON snapshots (`archives/`) on restart, and atomic backup rotation (`.bak1`–`.bak5`) for `config.yaml` healthcheck edits
 - **Input Sanitization**: Every user-supplied field is validated through a dedicated filter layer — blocks XSS payloads, SQL injection patterns, path traversal, shell metacharacters, and fuzzing attacks
@@ -20,7 +24,7 @@
 - **Per-Check SRE Metrics**: Every probe attempt records golden-signal samples (latency, traffic, classified error class, saturation); `GET /api/metrics` returns them as admin JSON (`?window=<minutes>`, `?check=<name>`) and `GET /metrics` exports Prometheus text behind a bearer token (`STATUS_METRICS_TOKEN`; `404` when unset)
 - **Structured Request Logging**: `access.log` captures every request with client IP (X-Forwarded-For aware), browser/OS summary, method, path, status, duration and request id; `app.log` records security events (login ok/failed/rate-limited with IP + User-Agent) **and every unhandled exception with its traceback and request id** — so a 500 is diagnosable from the file, not just from gunicorn's stderr. Both rotate at 5 MB × 3 backups (`STATUS_LOG_MAX_BYTES` / `STATUS_LOG_BACKUPS`), safe with more than one gunicorn worker, and every response carries an `X-Request-ID` you can quote to find the matching log line
 - **Logo Installer**: `scripts/install_logo.sh` drops customer logos into `static/logos/` and wires `config.yaml` — single file or dark/light variants
-- **Release Builder**: `scripts/build_release.sh` packages exactly the git-tracked files into a clean `dist/status-my-page-<version>.tar.gz` ready for `tar + ./install.sh` deployment
+- **Release Builder**: `scripts/build_release.sh` packages exactly the git-tracked files into a clean `dist/status-my-page-<version>.tar.gz` (it refuses an untagged HEAD) ready for `tar + ./install.sh` deployment; CI runs the full validation gate on Python 3.10–3.14
 - **Browser Spellcheck**: Native spellcheck enabled on all text input fields (status notes, SOAP body, healthcheck keywords, expected strings, failure/degraded keywords) — works across all modern browsers
 
 ## 📸 Preview
@@ -130,9 +134,19 @@ _base:
   admin:
     user: admin                        # ← or override via STATUS_ADMIN_USER env var
   server:
-    host: "0.0.0.0"
+    host: "127.0.0.1"                  # shipped default is loopback; 0.0.0.0 only behind a proxy
     port: 8920
     secret_key_env: STATUS_SECRET_KEY   # Flask session signing key
+
+settings:
+  admin_only: true                     # new installs are private by default
+                                        
+publishing:                            # optional background publisher (see docs/configuration.md)
+  enabled: false
+  destination:
+    type: directory                    # or "ssh"
+    directory: /var/www/status
+    filename: index.html
 ```
 
 > The top-level `admin:` / `server:` form (without `_base:`) also works — it is
@@ -317,7 +331,7 @@ Every mutation (status toggle, notes update) is recorded in a `status_history` S
 
 - **Off by default** — enable it from the admin UI (Page Settings → 🕙 History button) or via `settings: {history_enabled: true}` in `config.yaml`
 - **View**: Click the 🕙 clock icon on any service row → modal shows newest-first timeline
-- **API**: `GET /api/history/<item_id>` — public read, no auth required (returns 404 while disabled)
+- **API**: `GET /api/history/<item_id>` — no auth required when the dashboard is public (`admin_only: false`); behind an admin-only dashboard it requires the admin session. Returns 404 while disabled
 - **Format**: Entries include `event_type`, `old_value`, `new_value`, `occurred` (ISO-8601 UTC)
 
 ## 🔧 Configuration
@@ -341,14 +355,15 @@ _base:
   admin:
     user: admin                        # ← or override via STATUS_ADMIN_USER env var
   server:
-    host: "0.0.0.0"
+    host: "127.0.0.1"
     port: 8920
     secret_key_env: STATUS_SECRET_KEY   # Flask session signing key
 ```
 
 > Legacy top-level `admin:` / `server:` keys are auto-migrated into `_base` on
 > the first runtime write. See [docs/configuration.md](docs/configuration.md)
-> for every section (`settings:`, `slack:`, `logo:`).
+> for every section (`title:`, `settings:` including `admin_only`, `publishing:`,
+> `slack:`, `notifications:`, `logo:`).
 
 ### Healthchecks (optional)
 
@@ -433,6 +448,7 @@ healthchecks:
 | `STATUS_SLACK_WEBHOOK_URL` | Slack webhook fallback if unset in config.yaml   | No       | `https://hooks.slack.com/...` |
 | `STATUS_METRICS_TOKEN`   | Bearer token for the Prometheus `GET /metrics` endpoint (unset = endpoint 404) | No | a long random string |
 | `STATUS_DISABLE_NOTIFICATIONS=1` | Don't start the webhook/email outbox drainer (dev/testing) | No | — |
+| `STATUS_DISABLE_PUBLISHER=1` | Don't start the static-page publisher loop (dev/testing) | No | — |
 
 > Note the difference between `STATUS_DISABLE_HEALTHCHECKS` (kills the worker
 > process entirely — dev/testing) and `settings.healthchecks_enabled` in
@@ -450,6 +466,8 @@ healthchecks:
 | [docs/scripts-and-maintenance.md](docs/scripts-and-maintenance.md) | Every shell script: purpose, execution flow, safety features |
 | [docs/testing.md](docs/testing.md) | Test suite layout, running tests, MC/DC decision coverage |
 | [docs/functional-system-test-plan.md](docs/functional-system-test-plan.md) | Executable functional system-test specification (32 requirements, 33 cases, traceability matrix) |
+| [CHANGELOG.md](CHANGELOG.md) | Release history and unreleased changes |
+| [ROADMAP.md](ROADMAP.md) | Product roadmap: Phase 0–3 plan of record |
 | [README_MCDC.md](README_MCDC.md) | Structural-testing strategy (MC/DC proof tables) |
 
 **Generate a hash:**
@@ -490,10 +508,11 @@ cp config.yaml.bak1 config.yaml
 | `cleanup.sh` | Archive manager for `archives/` JSON snapshots: list/show/prune/report | `./cleanup.sh list` |
 | `change_password.sh` | Rotate the admin password hash in `.env.local` | `./change_password.sh` |
 | `lib.sh` | Shared error-reporting helpers (sourced by other scripts, not a CLI) | — |
-| `scripts/backup.sh` | Database backup / restore / list / prune (30-day default retention) | `./scripts/backup.sh --list` |
-| `scripts/backup_db.py` | Consistent SQLite backup/restore (the engine behind `backup.sh`) | `python3 scripts/backup_db.py --list` |
+| `scripts/backup.sh` | Database + `config.yaml` backup / restore / list / prune (both files `0600`, 30-day default retention) | `./scripts/backup.sh --list` |
+| `scripts/backup_db.py` | Consistent SQLite backup + paired config copy/restore (the engine behind `backup.sh`) | `python3 scripts/backup_db.py --list` |
 | `scripts/export_db.py` | Database export utility | `python3 scripts/export_db.py` |
-| `scripts/build_release.sh` | Build a clean deployable `dist/*.tar.gz` from git-tracked files | `./scripts/build_release.sh` |
+| `scripts/build_release.sh` | Build a clean deployable `dist/*.tar.gz` from git-tracked files (refuses untagged HEAD) | `./scripts/build_release.sh` |
+| `scripts/docker-entrypoint.sh` | Docker entrypoint: seeds `config.yaml` into the mounted `instance/` volume once, then execs gunicorn | (container entrypoint) |
 | `scripts/install_logo.sh` | Install customer logos into `static/logos/` + wire config.yaml | `./scripts/install_logo.sh logo.png` |
 | `scripts/fake_slack.py` | Local mock Slack webhook for testing notifications | `python3 scripts/fake_slack.py` |
 

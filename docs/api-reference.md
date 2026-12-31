@@ -2,22 +2,33 @@
 
 ## Overview
 
-The Status My Page application exposes a RESTful JSON API alongside its rendered HTML interface. All CRUD operations for service management go through authenticated POST endpoints, while status display and history are publicly readable.
+The Status My Page application exposes a RESTful JSON API alongside its rendered HTML interface. All CRUD operations for service management go through authenticated POST endpoints, while status display and history are publicly readable **unless `settings.admin_only` is enabled**.
 
 **Base URL:** `http://localhost:8920` (or your deployment host)
 **Content-Type:** `application/json` for all POST requests
 **Authentication:** HTTP session cookie + CSRF token header
 
+> **Admin-only dashboard (`settings.admin_only: true`)** — new installs ship
+> this on. Anonymous `GET /` returns only the login page
+> (`templates/login.html`, with `/static/css/style.css`, `theme-init.js`,
+> `login.js`), and every other anonymous read listed below (`/api/status`,
+> `/api/history/<id>`, `/api/healthchecks`, `/api/settings`, `/api/publish`)
+> returns **`401 {"error": "Not authenticated", "status": 401,
+> "request_id": "..."}`**. `/login`, `/auth-check`, `/api/csrf-token`,
+> `/logout` and `/metrics` (own bearer-token auth) remain reachable; static
+> assets are always served. Existing installs default to `false` (the open
+> behaviour) and opt in via Page Settings or config.yaml.
+
 ---
 
-## Public Endpoints (No Auth Required)
+## Public Endpoints (No Auth Required Unless `admin_only`)
 
 ### GET `/` — Render Status Dashboard
 
 Renders the full status page with service list, current states, and embedded CSRF token.
 
 **Response:** `text/html; charset=utf-8`
-**Status Codes:** `200 OK`
+**Status Codes:** `200 OK` (with `admin_only: true` and no admin session, the same `200` is the login page with no status data)
 
 ```html
 <!-- Response contains: -->
@@ -41,7 +52,7 @@ included so open note panes stay in sync for visitors.
 ]
 ```
 
-**Status Codes:** `200 OK`
+**Status Codes:** `200 OK` | `401 Unauthorized` (when `settings.admin_only` is true)
 
 ### GET `/api/csrf-token` — Fetch CSRF Token
 
@@ -61,7 +72,7 @@ Returns the per-session CSRF token. Required for all mutation endpoints after lo
 
 Returns the complete mutation history for a specific service, ordered newest-first.
 
-**Note:** Requires the history feature to be enabled (admin UI → Page Settings → 🕙 History button, or `settings.history_enabled: true` in `config.yaml`). Returns `404` while disabled.
+**Note:** Requires the history feature to be enabled (admin UI → Page Settings → 🕙 History button, or `settings.history_enabled: true` in `config.yaml`). Returns `404` while disabled and `401` anonymously when `settings.admin_only` is true.
 
 **Request Parameters:**
 - `item_id` (path): Integer ID of the service item
@@ -128,7 +139,7 @@ see only `name`, `type`, `interval`, `timeout`, `retries`, and optional
 }
 ```
 
-**Status Codes:** `200 OK` (empty object `{}` when healthchecks are disabled via `STATUS_DISABLE_HEALTHCHECKS`)
+**Status Codes:** `200 OK` (empty object `{}` when healthchecks are disabled via `STATUS_DISABLE_HEALTHCHECKS`) | `401 Unauthorized` (when `settings.admin_only` is true)
 
 ### GET `/auth-check` — Session Validation
 
@@ -424,12 +435,16 @@ Runs every configured check **once** immediately (no worker, no persistence side
 
 ### GET `/api/export/static` — Export Standalone Static Page
 
-Generates and downloads a self-contained static HTML file with inlined styles and the current service status state, designed for static hosting (S3/CDN/Nginx) for mass delivery.
+Generates and downloads the self-contained static HTML file from the deterministic
+Jinja renderer (`statuspage/render.py`): inlined CSS and logo (correct MIME type
+from the file suffix), configurable page `title:`, all dynamic values
+auto-escaped, no external requests. Only the viewer allowlist leaves the
+dashboard — notes on green services are internal and absent from the source.
 
 **Query Parameters:**
 - `download` (optional, default `true`): If `true`, adds `Content-Disposition: attachment; filename="status.html"`.
 
-**Response Body:** Full standalone HTML document (`text/html; charset=utf-8`).
+**Response Body:** Full standalone HTML document (`text/html; charset=utf-8`), with an embedded ISO timestamp, stale threshold and reload timer used by the page-age banner.
 **Status Codes:** `200 OK` | `403 Forbidden` (admin gate; `X-Auth-Error` distinguishes `not-logged-in` from CSRF)
 
 ---
@@ -465,6 +480,7 @@ client.
 | Status Code             | Meaning                    | Typical Cause                              |
 |-------------------------|----------------------------|--------------------------------------------|
 | `400 Bad Request`       | Malformed incoming request | Missing required field, bad JSON, rejected by input validation (`input_filter`) |
+| `401 Unauthorized`      | Anonymous read blocked by `settings.admin_only` | JSON `{error, status, request_id}` on `/api/*` reads; `/` serves the login page |
 | `401 Unauthorized`      | Not authenticated          | Bad credentials on `POST /login` |
 | `403 Forbidden`         | Authenticated but denied / admin gate failed | Admin + CSRF mutations: `X-Auth-Error` header says which guard (`not-logged-in` / `csrf` / `rate-limited`) |
 | `404 Not Found`         | Resource does not exist    | Invalid item_id, history disabled, endpoint disabled |
@@ -518,9 +534,12 @@ Public read of the current page-level settings.
 ```json
 {
   "history_enabled": false,
-  "healthchecks_enabled": true
+  "healthchecks_enabled": true,
+  "admin_only": false
 }
 ```
+
+**Status Codes:** `200 OK` | `401 Unauthorized` (when `settings.admin_only` is true; the setting itself is managed while logged in)
 
 ### POST `/api/settings` — Update Page Settings
 
@@ -530,21 +549,23 @@ Public read of the current page-level settings.
 ```json
 {
   "history_enabled": true,
-  "healthchecks_enabled": false
+  "healthchecks_enabled": false,
+  "admin_only": true
 }
 ```
-*(Accepts either or both fields in a single payload)*
+*(Accepts any one or more of the three fields in a single payload)*
 
 **Response Body:**
 ```json
 {
   "ok": true,
   "history_enabled": true,
-  "healthchecks_enabled": false
+  "healthchecks_enabled": false,
+  "admin_only": true
 }
 ```
 
-**Status Codes:** `200 OK` | `400 Bad Request` (neither field present or value not a boolean)
+**Status Codes:** `200 OK` | `400 Bad Request` (no recognised field present, or value not a boolean)
 
 
 ---
@@ -716,7 +737,70 @@ returns per-channel results synchronously:
 Subject `[Status] <service>: <new label>`; plain-text body with service,
 `old -> new`, timestamp, and an optional page URL.
 
+## Static Page Publishing (Phase 1)
+
+The background publisher (one process, guarded by `instance/.publisher.lock`)
+renders the page and pushes it on change (debounced), retries failures with
+backoff, and republishes on a heartbeat. State lives in the `publish_state`
+table. Configuration lives under `publishing:` in `config.yaml` — see
+[configuration.md](configuration.md#publishing-optional).
+
+### GET `/api/publish` — Publishing Status (admin)
+
+```json
+{
+  "enabled": true,
+  "paused": false,
+  "configured": true,
+  "destination": {"type": "directory", "target": "/var/www/status/index.html"},
+  "last_success": "2026-12-31 04:00:00 UTC",
+  "last_attempt": "2026-12-31 04:00:00 UTC",
+  "last_error": "",
+  "consecutive_failures": 0,
+  "alert_state": "ok",
+  "pending": false,
+  "heartbeat_seconds": 300,
+  "stale_after_seconds": 900
+}
+```
+
+**Status Codes:** `200 OK` | `403 Forbidden` (admin; `401` if `admin_only` blocks an anonymous caller first)
+
+### POST `/api/publish/now` — Publish Immediately (admin + CSRF)
+
+Renders the current state and pushes it now. Works while paused; requires a
+configured destination. A push failure is reported in `result.error` and still
+returns `200` with `ok: false`; repeated failures send one alert and a
+subsequent success sends one recovery notice through the webhook/email outbox.
+
+```json
+{"ok": true, "result": {"published": true, "reason": "published",
+                        "fingerprint": "…", "bytes": 12345,
+                        "destination": {"type": "directory", "path": "…"}}}
+```
+
+**Status Codes:** `200 OK` (published or push error in result) | `400 Bad Request` (destination not configured) | `403 Forbidden`
+
+### POST `/api/publish/pause` — Pause/Resume Automatic Publishing (admin + CSRF)
+
+```json
+{"paused": true}
+```
+
+Persists `publishing.paused` in `config.yaml`.
+
+**Status Codes:** `200 OK` (`{"ok": true, "paused": true}`) | `400 Bad Request` (`paused` must be a boolean) | `403 Forbidden`
+
+### GET `/api/publish/preview` — Preview Published Page (admin)
+
+Renders the current state with the same deterministic renderer and serves it
+standalone (`text/html; charset=utf-8`) with its own preview CSP
+(`script-src 'unsafe-inline'`, `style-src 'unsafe-inline'`, `img-src data:`) so
+the export's inline theme/age scripts run in the preview. `Cache-Control: no-store`.
+
+**Status Codes:** `200 OK` | `403 Forbidden`
+
 ---
 
-*Document version: 1.6 | Last updated: 2026-12-20 | Author: Simar Sahni*
+*Document version: 1.7 | Last updated: 2026-12-31 | Author: Simar Sahni*
 
