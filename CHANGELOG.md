@@ -6,9 +6,23 @@ HEAD.
 
 ## [Unreleased]
 
+_None._
+
+## [1.3.0] - 2026-12-31
+
 Phase 1 of the v3.1 roadmap — the page pushes itself.
 
 ### Added
+- **P1** Static page rendering moved to a pure snapshot → HTML renderer
+  (`statuspage/render.py`, Jinja templates `templates/static_page.html` +
+  `templates/static_fragment.html`), replacing the f-string shell. Configurable
+  `title:` in config.yaml (live page and export), correct logo MIME type
+  (JPEG/GIF/WebP/SVG inlined with the right `data:` type), HTML autoescaping
+  and no external requests. Same state renders identical bytes apart from the
+  timestamp.
+- **P2** Explicit viewer content allowlist (`VIEWER_ITEM_FIELDS` /
+  `viewer_item()`): notes on green services are internal and no longer reach
+  the exported HTML source; markers planted in internal fields do not appear.
 - **P3** Background publisher (`statuspage/publish.py`): content-fingerprint
   comparison against the last successful publish, debounce, retry with
   exponential backoff, periodic heartbeat, persisted state (`publish_state`
@@ -28,27 +42,17 @@ Phase 1 of the v3.1 roadmap — the page pushes itself.
   page and its assets. New-install defaults ship `admin_only: true` and bind
   loopback (`127.0.0.1`); existing installs opt in via Page Settings or
   config.yaml. `/metrics` keeps its bearer-token auth.
-- Tests: `tests/test_publish.py`, `tests/test_publish_api.py`,
-  `tests/test_admin_only.py`.
+- Tests: `tests/test_static_render.py`, `tests/test_viewer_content.py`,
+  `tests/test_publish.py`, `tests/test_publish_api.py`,
+  `tests/test_admin_only.py` (suite 868 → 904 tests).
 
 ### Changed
 - `config.yaml` gains the `publishing:` section and `settings.admin_only`;
   `STATUS_DISABLE_PUBLISHER=1` disables the background loop (tests/dev).
-- **P1** Static page rendering moved to a pure snapshot → HTML renderer
-  (`statuspage/render.py`, Jinja templates `templates/static_page.html` +
-  `templates/static_fragment.html`), replacing the f-string shell. Configurable
-  `title:` in config.yaml (live page and export), correct logo MIME type
-  (JPEG/GIF/WebP/SVG inlined with the right `data:` type), HTML autoescaping
-  and no external requests. Same state renders identical bytes apart from the
-  timestamp.
-- **P2** Explicit viewer content allowlist (`VIEWER_ITEM_FIELDS` /
-  `viewer_item()`): notes on green services are internal and no longer reach
-  the exported HTML source; markers planted in internal fields do not appear.
 - Live page now loads its theme pre-paint from `static/js/theme-init.js` so it
   runs under `script-src 'self'`, and the dead inline drag handler was removed.
-
-### Added
-- `tests/test_static_render.py`, `tests/test_viewer_content.py`.
+- URL map grows from 30 to 34 rules; validation gate C1 and the contract test
+  updated. Docs re-baselined for Phase 0 and Phase 1.
 
 ## [1.2.0] - 2026-12-31
 
