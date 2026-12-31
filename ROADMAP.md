@@ -1,204 +1,236 @@
-# status-my-page — Feature Roadmap
+# status-my-page — Roadmap
 
-**Date:** 2026-12-31 · **Commit:** `537148b` (main, clean tree)
-**Codebase:** ~20,100 LOC tracked (excluding `vendor/` and docs), 30 HTTP routes, 26 test
-modules (27 files incl. `conftest.py`), **808 tests** passing in ~87 s, 30
-MC/DC-covered decisions, 89% statement coverage.
+**Date:** 2026-12-31 · **Baseline commit:** `9f49706` (main) · **Version:** 3.1
 
-> Supersedes the 2026-10-05 roadmap. The Phase 0 items there are resolved or
-> reverted, the metrics/alerting backlog items shipped, and the files have grown
-> — the structural section is re-measured below, not assumed.
+> Supersedes v2.1. That version planned a public, Statuspage-style product.
+> This one plans the product actually wanted: **a standalone admin dashboard
+> that pushes a static status page to internal users.** Item IDs from v2.1
+> (E1, F1, …) are kept in brackets so older references still resolve.
 
 ---
 
-## Where the project stands
+## 1. What this product is
 
-A self-hosted status dashboard whose differentiators are **communication
-honesty** and **zero-dependency delivery**: 3-state dashboard, background
-healthchecks (ping/tcp/curl/soap), SQLite/WAL persistence, per-check SRE
-metrics, webhook + email + Slack alerting, static HTML export, hardened auth
-(scrypt, rotating CSRF, per-IP lockout, mutation limits), atomic config writes,
-and a structural suite that proves security guards condition-by-condition.
+```
+ PRIVATE (operators)                          INTERNAL (everyone else)
+┌──────────────────────────────┐   push     ┌─────────────────────────┐
+│ Admin dashboard              │ ─────────▶ │ Static status page      │
+│ status, notes, healthchecks, │  on change │ one HTML file on a host │
+│ alerts, publishing           │            │ viewers can reach       │
+└──────────────────────────────┘            └─────────────────────────┘
+```
 
-Nothing on the correctness or security axis is open. The work remaining is
-**feature completeness against commercial status pages**, plus the structural
-debt that will slow every future feature.
+**Confirmed setup (2026-12-31):** the dashboard pushes to an internal web server,
+one person runs the dashboard, and every user sees the same status page.
 
-### Shipped since the October review
+Three rules follow from that, and every item below is judged against them:
 
-| Area | What landed | Evidence |
+1. **Viewers never need the admin app.** If it is down, restarting or
+   firewalled off, the last published page still loads.
+2. **Publishing is automatic and visible.** An operator changes a status and the
+   page follows. If it does not, the dashboard says so.
+3. **The page never misleads.** It contains only what was meant for viewers, and
+   it says when it is out of date.
+
+## 2. Where it stands
+
+**The dashboard half is strong; the push half does not exist yet.** The only way
+to produce the static page is a logged-in admin clicking "Export Static Page"
+(`GET /api/export/static`) and moving the downloaded file by hand.
+
+| Area | State |
+|---|---|
+| Admin dashboard: status, notes, history, reorder | Shipped |
+| Healthchecks (ping/tcp/curl/soap, worst-of per service) | Shipped |
+| Operator alerts (Slack, signed webhook, SMTP) on an outbox | Shipped; see D2, D3 |
+| Static page rendering (single file, CSS and logo inlined) | Shipped, manual download only |
+| **Automatic publishing to a destination** | **Missing** |
+| **Publish status, failure alerts, staleness warning** | **Missing** |
+| Running the admin app without a public page | Missing: `/`, `/api/status` and enabled history are anonymous |
+| Incidents, maintenance windows | Missing |
+
+Measured at the baseline: `scripts/validate.sh` 22/22, 808 tests, 89% coverage,
+30 routes, no CI. **The gate passes with every Phase 0 defect present**: it
+tests a fresh checkout, not upgrades, multiple workers or a proxied deployment.
+
+## 3. At a glance
+
+| Phase | Outcome | Items |
 |---|---|---|
-| Observability | Per-check golden signals — latency, traffic, classified errors, saturation — in `healthcheck_samples`; `/api/metrics` (JSON) + `/metrics` (Prometheus, bearer-token) | `statuspage/metrics.py`, 71 tests |
-| Alerting | Generic webhook (HMAC-signed) + email via user-configured SMTP relay, durable outbox with bounded retries | `statuspage/notify.py`, 62 functional + 32 MC/DC tests + live SMTP/HTTP verification |
-| Healthchecks | Several checks of mixed kinds per service (ICMP + HTTP + TCP …), aggregated worst-of so a passing check cannot mask a failing one; per-check state persists across differing intervals | `statuspage/_healthcheck_impl.py`, 18 tests + D_hc13, live red/recover verification |
-| Test rigour | MC/DC covers 30 decisions, each with condition-level proofs — including new D_seed1 (seed filter), D_idle1 (session idle gate) and D_hc14 (tcp type change needs a port), with D7 re-pointed at the current prune-target gate; D1/D2/D4/D5 retired when their YAML-restore expressions were deleted; the work found and fixed an unreachable error-classification branch | `docs/testing.md` |
-| Delivery assurance | Executable functional system-test spec: 32 requirements, 33 cases, traceability matrix, recorded 33/33 pass | `docs/functional-system-test-plan.md` |
-| Docs re-baseline | All baseline figures re-measured and corrected to `537148b` (then 794 tests, 88% coverage, 31 decisions, file sizes); stale behaviour claims fixed (`/metrics`, logging, notifications config, MC/DC table); historical docs marked superseded | `docs/`, `ROADMAP.md`, `ARCHITECTURE_REVIEW.md` |
+| **0** | Safe to deploy and upgrade | D1–D8 |
+| **1** | **The page pushes itself** | P1–P7 |
+| **2** | The page explains what is happening | C0–C5 |
+| **3** | The page shows reliability over time | R1–R3 |
 
-### Competitive position
+Order: **0 → 1 → 2 → 3**. Phase 1 is the product; if only two phases ever ship,
+they should be 0 and 1.
 
-Two competitor classes — and we should not chase both:
-
-- **Monitoring-first self-hosted** (Uptime Kuma, Gatus): ~40 probe types, 100+
-  notification providers, multi-region probes. They have won that market;
-  matching them makes this a worse Kuma.
-- **Communication-first hosted** (Atlassian Statuspage $29–$1,499/mo, Instatus):
-  incidents as objects, scheduled maintenance, subscribers, components/groups,
-  custom domain, uptime showcase, embeds.
-
-The gap matching this project's strengths is the **communication** axis: we
-already have the durable outbox, static export and hardened auth that Kuma and
-Gatus lack, and we are missing exactly what Statuspage charges for.
+Sizes describe scope, not duration: **S** one module · **M** several modules plus
+tests · **L** schema, API, UI and tests.
 
 ---
 
-## Roadmap at a glance
+## Phase 0 — Safe to deploy and upgrade
 
-| Phase | Theme | Items | Effort |
-|---|---|---|---|
-| **E** | Enablers & sustaining | E1 routes split, E2 probe split, E3–E8 hygiene | ~1.5 weeks |
-| **1** | Incident communication | F1 incidents, F2 maintenance, F3 templates | ~2–3 weeks |
-| **2** | Reliability evidence | F4 uptime/SLA, F5 latency charts, F6 badges/embed | ~1–2 weeks |
-| **3** | Reach & trust | F7 subscribers, F8 API tokens, F9 audit log, F10 branding | ~3–4 weeks |
-| **4** | Structure & scale | F11 groups, F12 multi-page, F13 5-state model | ~3 weeks |
-| **5** | Exploratory | F14 export publishing, F15 2FA, F16 routing/quiet hours | TBD |
+Defects found in this review. "Reproduced" means run on a throwaway copy of the
+baseline; "By reading" means visible in the source but not executed.
 
-Recommended order: **E → 1 → 2 → 3 → 4**.
+| # | Defect | Evidence | Fix and acceptance | Size |
+|---|---|---|---|---|
+| **D1** | **`install.sh` upgrades overwrite `config.yaml`.** Healthchecks, SMTP relay, Slack and settings are lost, and a custom admin username reverts to the default. The installer reports success. | Reproduced: healthchecks went to `{}`; login as `ops` returned 401 after upgrade, `admin` returned 200. `install.sh` "Deploying files" | Never copy `config.yaml` over an existing one. Test: install, configure, upgrade, config unchanged and same login works | S |
+| **D2** | **New tables are not created when an existing database is started on newer code.** `app.py` calls `init_db()` only if the DB file is absent, so `git pull` + restart, `rebuild.sh` and a new image on an old volume all skip it. Alerts are then dropped with only a printed warning. | Reproduced with a `359feb6` database: `no such table: notification_outbox`, 0 queued | Versioned, idempotent migrations (`PRAGMA user_version`) on every start, under a cross-process lock. Test: boot against an old-schema DB | M |
+| **D3** | **Every alert can be sent once per gunicorn worker.** Each worker starts a drainer and `flush()` does not claim rows. The default is 2 workers. | Reproduced: 20 events, 2 concurrent drainers, 40 deliveries | Default to **one worker with 4 threads**, which is ample for one operator and no viewer traffic, and allow only one drainer via `flock` in case `--workers` is raised. Test forks two processes | S |
+| **D4** | **Behind a proxy, one person's bad logins lock out everyone.** Limits key on `request.remote_addr`; `STATUS_TRUST_PROXY` affects logs only, although the deployment guide says it covers login limits. | Reproduced: 5 failures from one forwarded IP, then the correct password from another returned 429 | Resolve the client IP once, from an explicit trusted-proxy list, for both limits and logs. Correct the guide. **Do last:** it only matters if the dashboard sits behind a proxy others can reach, and P7 makes that unnecessary | S |
+| **D5** | **Docker loses dashboard settings when the container is replaced.** `config.yaml` lives in `/app`; the documented volumes cover `instance/` and `logs/` only. | By reading: `Dockerfile`, deployment guide §5 | Make the config path configurable and default it into the data volume | S |
+| **D6** | **The default root install probably cannot start.** It installs under root's home while the unit sets `ProtectHome=true`, and it runs the service as root. | By reading: `install.sh` | Default to `/opt/status-page` with a dedicated service user; verify in a systemd VM | S |
+| **D7** | **Backups omit `config.yaml`,** which holds healthchecks, relay credentials and settings. Neither backup nor restore has an end-to-end test. [E7] | By reading: `scripts/backup_db.py` | Back up DB and config together (0600). Test: backup, wipe, restore, identical state | S |
+| **D8** | **Nothing runs the tests on push, and releases are mislabelled.** Tags stop at `v1.1.0`, 34 commits back; `build_release.sh` would name today's code `v1.1.0`. [E5, E8] | Checked: `git describe` | CI runs `validate.sh` plus the new upgrade, two-worker and proxy tests. Build refuses an untagged HEAD. Add `CHANGELOG.md`, tag the release | M |
+
+**Exit:** all eight closed, each reproduced defect pinned by a test in CI, release
+tagged.
 
 ---
 
-## E — Enablers & sustaining work
+## Phase 1 — The page pushes itself
 
-Not features, but every later item lands in these files.
+Replaces "export and copy" with a pipeline. Was F14, "exploratory".
 
-| # | Item | Why it blocks | Effort |
-|---|---|---|---|
-| E1 | **Split `routes.py` (890 lines)** into public / admin / healthcheck modules | Every new endpoint lands in a file already over budget — it grew 828 → 890 since the last re-baseline. The static-export cluster is out (`routes_static.py`, 199 lines); the 4-way plan in `backup/phase0-a28e961` covers the rest | M |
-| E2 | **Split `_healthcheck_impl.py` (952 lines)** | Phase 2 charts and Phase 4's state model both extend probe/worker code; multi-check aggregation (D_hc13) added another 100 | M |
-| E3 | **Unify static export with the template** | `generate_static_html()` still builds the page shell by f-string while `index.html` mirrors it; row markup and CSS are already unified, the shell can still diverge | S |
-| E4 | **Hash-gate the startup archive** | `archive_db_snapshot()` writes JSON on every restart; skip byte-identical snapshots | S |
-| E5 | **Release tagging + `CHANGELOG.md`** | `scripts/build_release.sh` builds a tarball but there is no `VERSION` source or changelog | S |
-| E6 | **Trim `vendor/`** | 13 MB, 73 wheels for 14 packages — several duplicated versions, plus cp38/cp39 and macOS wheels for untargeted platforms | S |
-| E7 | **Backup/restore smoke test** | `scripts/backup.sh` + `backup_db.py` have no end-to-end test — cheap insurance on the one thing protecting all state | S |
-| E8 | **Restore CI** | A GitHub Actions workflow was written then reverted; the 808-test suite currently runs only when someone remembers | S |
-| E9 | ~~**Doc re-audit**~~ **Done 2026-12-31** | Re-baselined to `537148b`: numbers/coverage/decision table, ARCHITECTURE_REVIEW, deployment-guide §7 (logs + `/metrics`), configuration env table + new notifications section, scripts-and-maintenance install.sh section and script inventory, superseded banners for the walkthrough and README_MCDC | — |
+| # | Item | Scope | Acceptance | Size |
+|---|---|---|---|---|
+| **P1** | **One deterministic renderer** [E3, part of F10] | A pure function from a snapshot to HTML using Jinja, replacing the f-string shell. Configurable title. Correct logo MIME type (currently always `image/png`) | Same state gives identical bytes apart from the timestamp; the file loads with no external requests | M |
+| **P2** | **Explicit viewer content** | An allowlist of what may leave the dashboard. Today a note on a green service is hidden by CSS but **still in the page source**. Separate internal notes from published ones | A test plants a marker in every internal field and finds none in the output | S |
+| **P3** | **Publisher** | A background loop: render, compare a content hash with the last success, push if different. Short debounce, retry with backoff, periodic heartbeat. Only one publisher runs, using the same lock as D3 | A manual change and a healthcheck change both publish without a click; no change means no push except the heartbeat; pending work survives a restart | L |
+| **P4** | **Push to the internal web server** | **rsync over SSH** into the server's document root, with a dedicated key and pinned host key. A **directory** target (temp file + `os.replace`) covers a mounted share or a web server on the same machine, and is what the tests use | A viewer never sees a partial file; a failed push leaves the previous page intact; an unknown host key is refused; the key can write to that one directory only | M |
+| **P5** | **Publishing panel** | Last success, pending or failing state with the reason, **Preview**, **Publish now**, **Pause**. Repeated failure alerts operators through existing channels | Breaking the destination shows an error and sends one alert, then one recovery notice | M |
+| **P6** | **Honest page age** | Local "as of" time, periodic reload, and a clear banner when the page is older than a set number of heartbeats | Stop the publisher: an already-open page shows the banner with no server involved | S |
+| **P7** | **Admin-only dashboard** | Put `/`, `/api/status`, history and other anonymous reads behind login. **On by default for new installs**, bound to loopback (reach it remotely by SSH tunnel, or set the bind address); existing installs opt in once publishing works | Anonymous requests get only the login page and its assets | S |
 
-**Rule that must not be broken again:** a module lands only in the commit that
-imports it. The previous splits were written, never wired, drifted, and were
-deleted as dead code (`9a98f46`).
+**Design decisions**
+
+- **Compare state; do not hook each change.** Status changes arrive through two
+  separate paths (`services.toggle_item` and the healthcheck worker's
+  `_set_health_status`), and notes, renames, reorders and config edits are
+  further ones. A loop that compares rendered output cannot miss one.
+- **A new module, not `routes.py`.** The publisher and its endpoints get their
+  own files, so the file splits do not block this phase.
+- **No new Python dependencies.** SSH and rsync run as subprocesses, as `curl`
+  and `ping` already do, with the same argument hardening. The Docker image needs
+  `openssh-client` and `rsync` added.
+- **The SSH key lives in the app's data directory, not `~/.ssh`.** The systemd
+  unit's `ProtectHome=true` hides home directories from the service.
+- **One operator means nobody else notices a failure.** Publishing must work with
+  no one logged in, and P5's alert must reach the operator away from the
+  dashboard.
+- **The heartbeat is what makes P6 work.** Without it a quiet week and a dead
+  publisher look the same to a viewer.
+- **Inline scripts need care.** The app's CSP (`script-src 'self'`) already blocks
+  the two inline scripts in `index.html`, and would block the export's when
+  previewed in the app. Preview must account for this, and the dead inline drag
+  handler should go.
+
+**Exit:** with the admin app unreachable by viewers and nobody logged in, a
+failing healthcheck appears on the internal web server unaided, and killing the
+app leaves a readable page that declares itself stale.
 
 ---
 
-## Phase 1 — Incident communication
+## Phase 2 — The page explains what is happening
 
-The core of what Statuspage sells, and what our outbox already supports.
+A red dot tells colleagues something is wrong. They come to find out what, who is
+on it, and when to look again.
 
-| # | Feature | Description | Effort | Acceptance |
+| # | Item | Scope | Acceptance | Size |
 |---|---|---|---|---|
-| F1 | **Incidents as first-class objects** | Lifecycle (Investigating → Identified → Monitoring → Resolved), timeline of markdown updates, affected services, public incident history. Replaces "a status plus a free-text note" | L | Operator opens/updates/resolves an incident; public page shows the timeline; resolved incidents move to a Past Incidents list; service status changes are recorded on the incident |
-| F2 | **Maintenance windows** | One-off or recurring windows; services show "Under maintenance"; alerts suppressed for affected services | M | A window suppresses alerts, shows on the page, auto-clears at end time; recurring windows survive restart |
-| F3 | **Incident templates** | Pre-written update bodies per incident type, selectable when posting | S | Template selectable in admin UI; populated text editable before publish |
+| **C0** | **Split `routes.py`** [E1] | 890 lines; this phase adds the most endpoints. Per-module `register(app)`. A module lands only in the commit that wires it | Identical URL map before and after; no route file over 500 lines | M |
+| **C1** | **Incidents** [F1] | Investigating → Identified → Monitoring → Resolved, timestamped updates, affected services, next-update time | Opening, updating and resolving each publish; recent incidents stay on the page | L |
+| **C2** | **Planned maintenance** [F2, part of F13] | Scheduled windows, a maintenance state, alerts suppressed for affected services | Announced ahead, starts and ends itself, survives a restart | M |
+| **C3** | **Templates** [F3] | Reusable update text, editable before posting | Selecting one fills the form and publishes nothing | S |
+| **C4** | **Service groups** [F11] | Sections by team, site or system, with owner and contact link | Same grouping in dashboard and page | M |
+| **C5** | **Announce to a list** | Send incident and maintenance updates to a configured distribution list or channel, linking to the published page | One message per update, through the existing outbox | S |
 
-Depends on: nothing structurally. Extends alerting (alerts should reference the
-incident, not just the service).
+C5 replaces self-service subscribers [F7]: an internal audience already has
+distribution lists, so double opt-in and unsubscribe handling are unnecessary.
 
-## Phase 2 — Reliability evidence
+## Phase 3 — The page shows reliability over time
 
-The data is already collected; this phase turns it into proof.
-
-| # | Feature | Description | Effort | Acceptance |
+| # | Item | Scope | Acceptance | Size |
 |---|---|---|---|---|
-| F4 | **Uptime % + SLA reporting** | 7d / 30d / 90d uptime per service from `healthcheck_samples`; optional public "Uptime Showcase" | M | Percentages match a hand-computed value for a seeded window; window selectable |
-| F5 | **Latency charts** | Per-service sparkline; p50/p95 over the selected window | M | Chart renders from real samples; no second data path beside the metrics API |
-| F6 | **Badges + embed widget** | SVG status/uptime/latency badges (shields.io style) and a compact embeddable snippet | S | `/badge/<service>.svg` returns valid SVG; embed snippet reflects current overall state |
+| **R1** | **Daily rollups** | Per-service daily uptime and latency aggregates kept for a year. Split `_healthcheck_impl.py` (952 lines) [E2] first | Rollups match a hand-computed seeded day and survive sample pruning | M |
+| **R2** | **Uptime history** [F4] | 30/90-day bars and percentages; maintenance excluded; missing data shown as unknown, not as up | Matches rollups; gaps are visible | M |
+| **R3** | **Latency trends** [F5] | Inline SVG sparklines; admin view first, published per service by choice | No external assets | S |
 
-Depends on: F4 before F6; F4 and F5 share one aggregation path — build together.
-
-## Phase 3 — Reach & trust
-
-| # | Feature | Description | Effort | Acceptance |
-|---|---|---|---|---|
-| F7 | **Subscribers** | Self-service email subscribe, double opt-in, per-service subscription, one-click unsubscribe by token | L | Confirmation mail sent; confirmed subscribers receive incident/status mail; unsubscribe works without login |
-| F8 | **API tokens** | Scoped tokens so CI/automation can set status or open incidents without an admin session | S | Token can toggle a service but not change config; revocation is immediate |
-| F9 | **Audit log** | Who changed what (status, config, notifications), distinct from per-service history | M | Every admin mutation records actor, action, target, timestamp; viewable in admin |
-| F10 | **Branding** | Page title, description, favicon; documented reverse-proxy custom domain | S | Configurable; live page and static export both use them |
-
-Depends on: F7 needs F1 (subscribers follow incidents, not just status flips) and
-reuses the notification outbox.
-
-## Phase 4 — Structure & scale
-
-| # | Feature | Description | Effort | Acceptance |
-|---|---|---|---|---|
-| F11 | **Groups / sections** | Named sections (per product, per region) | M | Services render under their group; ordering respected; export matches |
-| F12 | **Multiple status pages** | One instance, several pages (internal/public) with their own service subsets | L | Each page has its own services, branding and URL |
-| F13 | **5-state model** | Add `maintenance` and `partial_outage` to green/degraded/red | M | Cycle and API accept 5 states; migration maps old values; export/notes logic updated |
-
-Depends on: F13 is cheaper after F2 (which introduces the maintenance state);
-F12 needs F11.
-
-## Phase 5 — Exploratory (not committed)
-
-| # | Idea | Value | Blocker |
-|---|---|---|---|
-| F14 | Scheduled static-export publishing (S3 / GitHub Pages) | Turns the unique export into a CDN delivery path | Needs a credential story (F8) |
-| F15 | Admin 2FA | Closes the last auth gap vs Uptime Kuma | Better after F9 |
-| F16 | Per-severity channel routing + quiet hours | Reduces alert noise | Needs F7's subscriber model |
+**R1 is a correction to v2.1,** which planned 90-day uptime from
+`healthcheck_samples`. That table keeps 1,440 samples per check: **24 hours** at
+the default 60-second interval. The longer history does not exist, so R1 should
+start collecting early if 90-day figures matter.
 
 ---
 
-## Explicitly not planned
+## 4. Housekeeping
+
+Fit in alongside; none of it blocks a phase.
+
+- **Vendored wheels** [E6]: 73 files, 13 MB; 37 are macOS builds. README claims
+  Python 3.9+ and macOS development, but there are no Linux 3.9 binary wheels.
+  Decide the supported matrix, then trim to it.
+- **Startup archive** [E4]: skip writing a snapshot identical to the last one.
+- **Test speed and isolation:** use the declared `slow` marker; stop sharing one
+  database across the whole session.
+- **`config.yaml` permissions:** include it in the gate's 0600 check.
+
+## 5. Not planned
 
 | Item | Reason |
 |---|---|
-| **Reintroducing RSS/Atom** | Removed deliberately in `5886ffe`; static export covers the machine-readable-feed need better |
-| **40 probe types** (DNS, keyword-JSON, Docker, game servers) | That is Uptime Kuma's market; our probes exist to drive status, not to be a monitoring suite |
-| **100+ notification providers** | Webhook + email + Slack cover integration through one generic webhook |
-| **Postgres migration** | SQLite/WAL is correctly sized and well covered |
-| **A frontend framework** | ~1,900 lines of vanilla JS with no build step (no npm, no bundler, no lockfile) is a feature for a single-binary self-hosted deployment |
-| **SSO / RBAC / i18n** | Single-operator tool; configuration surface without a requester |
+| Public subscribers, double opt-in, unsubscribe [F7] | Internal distribution lists do this; see C5 |
+| Embeddable badges, public uptime showcase [F6] | Marketing features for external customers |
+| `partial_outage` state [rest of F13] | Three states plus maintenance is enough for a colleague to act on |
+| Named accounts, roles, audit log [F9] | One operator; per-service history already records status and note changes |
+| Several pages or per-audience content [F12] | Every user sees the same status |
+| S3 or CDN publishing [part of F14] | The destination is an internal web server |
+| Company sign-in, 2FA [F15] | The dashboard is private to one person once P7 lands; revisit if it must be reachable more widely |
+| Scoped API tokens [F8] | No automation needs one yet; healthchecks cover automatic changes |
+| Paging, on-call, escalation, alert routing and quiet hours [F16] | Other tools own this; signed webhooks integrate with them |
+| More probe types or notification providers | Probes exist to drive the page, not to be a monitoring suite |
+| RSS/Atom | Removed deliberately in `5886ffe` |
+| Postgres, a frontend framework | SQLite and plain JS fit one admin app with static readers |
 
----
+## 6. Risks
 
-## Sequencing rationale
+| Risk | Mitigation |
+|---|---|
+| The page silently stops updating: the worst failure for this product | P5 alerts operators; P6 tells viewers |
+| Operator-only detail reaches all users | P2 allowlist with a marker test; preview before enabling |
+| A flapping check causes constant publishing | Debounce and a minimum publish interval in P3 |
+| Publishing key leaks | 0600 on disk, never returned by the API, restricted on the web server to one directory |
+| The web server shares a failure with the services it reports | Pick a server that does not depend on them; document this in the deployment guide |
+| Incidents grow into incident management | Communication only; see section 5 |
 
-1. **E before 1.** `routes.py` is 890 lines and every Phase 1 endpoint lands in
-   it. A week here saves rework on every later item.
-2. **1 before 2.** Incidents and maintenance define *what counts as downtime* and
-   which windows to exclude. Computing SLA before those rules exist yields
-   numbers we must recompute.
-3. **2 before 3.** Badges and charts are the cheapest visible payoff and reuse
-   existing aggregates; subscribers (F7) is the largest single feature and
-   benefits from a settled incident model.
-4. **4 last.** Groups, multi-page and the 5-state model reshape schema and UI
-   broadly; doing them once the admin surfaces are stable avoids a third rewrite.
+## 7. Measures of success
 
-## Risks
-
-| Risk | Impact | Mitigation |
+| Measure | Now | Target |
 |---|---|---|
-| F1 widens into full incident management | Phase 1 slips | Cap at communication: no paging, no on-call, no escalation — Statuspage's own model |
-| F7 makes us an email sender | Deliverability, abuse, compliance | Double opt-in, unsubscribe tokens, per-instance rate cap; document SPF/DNS expectations |
-| F13 touches every status comparison | Regression across UI/export/tests | Land `maintenance` first (F2), migrate in one commit, keep `STATUS_SORT_ORDER` the single mapping point |
-| Enablers skipped under feature pressure | Debt compounds | Treat E1/E2 as release-blocking for Phase 2 |
+| Manual steps from status change to updated page | Log in, export, copy | 0 |
+| Time from status change to published page | Unbounded | Under 30 s |
+| Page readable while the admin app is down | Only if copied by hand | Always |
+| Publish failures noticed by an operator | None | 100% |
+| Settings lost on upgrade | All of `config.yaml` | None |
+| Duplicate alerts with 2 workers | Up to 2× | None |
+| Tests run on push | 0 | Full gate |
 
----
+## 8. Decisions
 
-## Success metrics
-
-| Metric | Baseline (2026-12-31) | Target |
+| Decision | Answer | Effect |
 |---|---|---|
-| Requirements with a functional system test | 32 / 32 | maintained |
-| Tests in CI | 808 local, **0 in CI** | 808 on every push (E8) |
-| Largest source file | 952 (`_healthcheck_impl.py`) | < 500 (E1, E2) |
-| MC/DC-covered decisions | 30, all with condition-level proofs | grows with every guard |
-| Statement coverage | 89% | ≥ 90% |
-| Statuspage-core gaps (incidents, maintenance, subscribers, components, custom domain) | 5 of 5 missing | 0 of 5 |
+| Where do users open the page? | An internal web server | P4 is rsync over SSH, plus a directory target; no cloud storage |
+| Who runs the dashboard? | One person | One worker by default; no accounts, roles or audit log |
+| Does everyone see the same page? | Yes | One page, one content allowlist, one destination |
+| Does anyone need the live page at `/`? | No, as a consequence of the above | P7 is the default for new installs |
 
-> **Highest-leverage small item:** CI (E8). The suite is thorough but nothing
-> runs it on push — an afternoon of work to close the largest gap in the
-> project's assurance story.
+**To confirm before P4:** that the web server accepts SSH from the dashboard's
+host. If it only offers a mounted share, the directory target does the job and the
+SSH part can be dropped.
 
 ---
 
-*Document version: 2.1 | Last updated: 2026-12-31 | Author: Simar Sahni*
+*Document version: 3.1 | Last updated: 2026-12-31 | Author: Simar Sahni*
