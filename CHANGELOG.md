@@ -6,6 +6,10 @@ HEAD.
 
 ## [Unreleased]
 
+_None._
+
+## [1.5.0] - 2026-12-31
+
 Phase 3 of the v3.1 roadmap — the page shows reliability over time.
 
 ### Added
