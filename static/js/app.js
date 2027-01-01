@@ -7,7 +7,6 @@ const loginForm = document.getElementById('loginForm');
 
 if (loginBtn) {
     loginBtn.addEventListener('click', () => {
-    setTimeout(() => document.getElementById('userInput')?.focus(), 50);
         loginModal.classList.remove('hidden');
         setTimeout(() => document.getElementById('userInput').focus(), 50);
     });
@@ -63,6 +62,19 @@ function moveRow(row, dir) {
 // groups, slide it to its new spot so users see it push others around.
 const STATUS_RANK = { red: 0, degraded: 1, green: 2 };
 
+// FLIP playback: offset an element by dy, then slide it back over durationMs
+// (transition cleared 50ms after the animation ends). Shared by the
+// status-change re-sort and the live drag displacement.
+function playFlipShift(el, dy, durationMs) {
+    el.style.transition = 'none';
+    el.style.transform = 'translateY(' + dy + 'px)';
+    requestAnimationFrame(() => {
+        el.style.transition = 'transform ' + durationMs + 'ms ease';
+        el.style.transform = '';
+        setTimeout(() => { el.style.transition = ''; }, durationMs + 50);
+    });
+}
+
 function resortRowsAnimated(movedRow) {
     if (!list || !document.body.classList.contains('admin')) return;
     const rows = [...list.querySelectorAll('.status-row')];
@@ -106,13 +118,7 @@ function resortRowsAnimated(movedRow) {
     sorted.forEach(r => {
         const dy = (first.get(r) || 0) - r.getBoundingClientRect().top;
         if (!dy) return;
-        r.style.transition = 'none';
-        r.style.transform = 'translateY(' + dy + 'px)';
-        requestAnimationFrame(() => {
-            r.style.transition = 'transform 300ms ease';
-            r.style.transform = '';
-            setTimeout(() => { r.style.transition = ''; }, 350);
-        });
+        playFlipShift(r, dy, 300);
     });
 }
 
@@ -120,14 +126,7 @@ let kbTimer = null;
 function scheduleKeyboardPersist() {
     clearTimeout(kbTimer);
     kbTimer = setTimeout(() => {
-        const rows = [...document.querySelectorAll('.status-row')];
-        const order = {};
-        rows.forEach((r, i) => { order[r.dataset.id] = i; });
-        csrfFetch('/api/reorder', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ order })
-        }).catch(() => window.showToast && showToast('Reorder failed', 'error'));
+        postReorder(() => window.showToast && showToast('Reorder failed', 'error'));
     }, 500);
 }
 
@@ -382,15 +381,7 @@ function pointerReorderAt(clientY) {
                 didReorder = true;
             }
             const dy = before - other.getBoundingClientRect().top;
-            if (dy) {
-                other.style.transition = 'none';
-                other.style.transform = 'translateY(' + dy + 'px)';
-                requestAnimationFrame(() => {
-                    other.style.transition = 'transform 150ms ease';
-                    other.style.transform = '';
-                    setTimeout(() => { other.style.transition = ''; }, 200);
-                });
-            }
+            if (dy) playFlipShift(other, dy, 150);
             break;
         }
     }
@@ -427,7 +418,6 @@ list && list.addEventListener('pointermove', e => {
 function endPointerDrag(e) {
     if (!dragRow) return;
     dragRow.classList.remove('dragging');
-    list.querySelectorAll('.status-row').forEach(r => r.classList.remove('drag-over-top', 'drag-over-bottom'));
     if (didReorder) sendReorder();
     dragRow = null;
     didReorder = false;
@@ -438,8 +428,11 @@ list && list.addEventListener('pointercancel', endPointerDrag);
 // ── Helpers ───────────────────────────────────────────────
 // CSRF token + csrfFetch live in static/js/csrf.js (shared + disambiguated)
 
-function sendReorder() {
-    if (!document.body.classList.contains('admin')) return;
+// Shared reorder persist: map every row's id to its DOM position and POST
+// the order. onError receives the fetch rejection (toast vs reload differs
+// per caller; callers keep their own guards).
+function postReorder(onError) {
+    if (!list) return;   // keyboard-reorder can't fire without #statusList, but keep the old null-tolerance
     const order = {};
     list.querySelectorAll('.status-row').forEach((row, i) => {
         order[row.dataset.id] = i;
@@ -448,7 +441,12 @@ function sendReorder() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ order })
-    }).catch(() => location.reload());
+    }).catch(onError);
+}
+
+function sendReorder() {
+    if (!document.body.classList.contains('admin')) return;
+    postReorder(() => location.reload());
 }
 
 // ── Overall badge ─────────────────────────────────────────────────

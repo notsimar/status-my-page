@@ -9,15 +9,7 @@
     function qs(sel, root) { return (root || document).querySelector(sel); }
 
     async function sendJson(url, method, body) {
-        var res = await csrfFetch(url, {
-            method: method,
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(body || {})
-        });
-        var data = {};
-        try { data = await res.json(); } catch (e) {}
-        if (!res.ok) throw new Error(data.error || ('HTTP ' + res.status));
-        return data;
+        return window.postJson(url, body || {}, { method });
     }
 
     function fillSelect(select, options, placeholder) {

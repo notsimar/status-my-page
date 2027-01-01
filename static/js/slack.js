@@ -52,13 +52,7 @@
     }
 
     async function post(body) {
-        const res = await csrfFetch('/api/slack', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(body),
-        });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+        const data = await window.postJson('/api/slack', body);
         applyState(data);
     }
 

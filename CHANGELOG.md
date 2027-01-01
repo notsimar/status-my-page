@@ -47,6 +47,23 @@ HEAD.
   Offline install verified on CPython 3.14:
   `pip install --no-index --find-links vendor -r requirements.txt` → exit 0
   (3.10–3.13 wheel coverage is exercised by the CI matrix).
+- Dead CSS in `static/css/style.css` (zero references in templates, JS,
+  `render.py` and the static page): `.subtitle`, `.drag-over-top` /
+  `.drag-over-bottom` (nothing ever added those classes — the matching
+  vestigial `classList.remove` in `app.js` went too), the
+  `[data-event="red"]` / `.red-change` block, and the five compound
+  `.modal.hidden` / `.error.hidden` / `.healthcheck-table.hidden` /
+  `.empty-state.hidden` / `.hc-type-field.hidden` rules — each was plain
+  `display: none`, fully dominated by the surviving global
+  `.hidden { display: none !important }`.
+- Front-end: `templates/index.html` no longer ships the six admin-only
+  scripts (`healthchecks`, `slack`, `notifications`, `publish`, `phase2`,
+  `phase3`) or the healthcheck-modal markup to anonymous visitors — both
+  are wrapped in `{% if session_admin %}` like the panels they drive
+  (anonymous pages now load only `theme-init`/`csrf`/`ux`/`app`; the
+  admin script set is byte-identical to before). Anonymous visitors never
+  fetched them but did execute `healthchecks.js`, whose top-level Escape
+  handler already dereferenced the modal unguarded.
 
 ### Fixed
 - Unused imports in `statuspage/_healthcheck_impl.py` (`ipaddress`, `re`,
@@ -95,6 +112,14 @@ HEAD.
   merge the flake became gate-visible. All other rendered bytes are still
   compared verbatim (verified adversarially: added, removed and edited
   content still fails the test).
+- Test isolation: `test_structural.py`'s reorder-persistence pin now pins
+  `SvcA`/`SvcB` to `green` in its fixture. It silently relied on an
+  all-green session DB; if `test_ux_features.py` ran first (shared
+  session DB), its toggle test left `SvcA` cycled non-green and
+  `reorder_items()`'s documented group normalization (red > degraded >
+  green) legitimately overrode the requested order — file-order-dependent
+  failure, reproducible at `1ab6df9`, product behavior was correct
+  throughout.
 
 ### Changed
 - Packaging: `.dockerignore` now excludes `vendor/` — the image pip-installs
@@ -106,6 +131,16 @@ HEAD.
   to grep a coverage TOTAL row. B1's run now carries B3's `--cov` flags and
   B3 greps the TOTAL row from B1's log — one suite pass serves both checks,
   same 22-check table, no assertion weakened.
+- JS dedup: `csrf.js` gains a shared `window.postJson()` built on
+  `csrfFetch` (same `X-CSRF-Token` injection, 403 triage and token
+  rotation as before) replacing the three copy-pasted JSON-POST wrappers
+  in `slack.js`, `notifications.js` and `phase2.js` — each caller keeps
+  its own toast/state handling and error text (`err.message` shapes
+  compared call-site by call-site, unchanged). In `app.js`, two FLIP
+  animation copies became one `playFlipShift(el, dy, durationMs)` (300 ms
+  and 150 ms variants, `duration+50` cleanup preserved) and two reorder
+  POST blocks became one `postReorder(onError)` (per-caller toast vs
+  reload retained); the duplicate login-field focus `setTimeout` is gone.
 
 ## [1.5.0] - 2026-12-31
 

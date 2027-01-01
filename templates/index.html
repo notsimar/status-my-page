@@ -315,6 +315,7 @@
         </div>
     </div>
 
+    {% if session_admin %}
     <!-- Healthcheck modal -->
     <div id="healthcheckModal" class="modal hidden">
         <div class="modal-content modal-wide">
@@ -432,6 +433,7 @@
             </form>
         </div>
     </div>
+    {% endif %}
 
     {% if session_admin %}
     <!-- Incidents / Maintenance / Templates / Groups (Phase 2) -->
@@ -518,11 +520,15 @@
     <script src="/static/js/csrf.js"></script>
     <script src="/static/js/ux.js"></script>
     <script src="/static/js/app.js"></script>
+    {% if session_admin %}
+    {# Admin-only panels: every script below boots against markup that only
+       renders for admins (admin sections + healthcheck modal above). #}
     <script src="/static/js/healthchecks.js"></script>
     <script src="/static/js/slack.js"></script>
     <script src="/static/js/notifications.js"></script>
     <script src="/static/js/publish.js"></script>
     <script src="/static/js/phase2.js"></script>
     <script src="/static/js/phase3.js"></script>
+    {% endif %}
 </body>
 </html>

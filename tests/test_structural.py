@@ -34,6 +34,13 @@ def _ensure_seed_items(A):
                 db.execute(
                     "INSERT INTO status_items (name, status, position) VALUES (?, 'green', ?)",
                     (name, pos))
+        # reorder_items() normalizes positions into status groups (red >
+        # degraded > green), so this raw-persistence pin is only meaningful
+        # with both rows green. A prior test file may have cycled SvcA via
+        # /api/toggle on the shared session DB — restore the precondition.
+        db.execute(
+            "UPDATE status_items SET status='green' WHERE name IN ('SvcA','SvcB')"
+        )
         db.commit()
     finally:
         db.close()

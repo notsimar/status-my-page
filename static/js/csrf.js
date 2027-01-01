@@ -62,3 +62,22 @@ async function csrfFetch(url, options = {}) {
 
     return res;
 }
+
+/** POST a JSON body with CSRF protection and return the parsed response.
+ *
+ *  Shared by the admin panels (slack / notifications / phase2): goes through
+ *  csrfFetch (X-CSRF-Token header + auth-error handling + token rotation),
+ *  parses the JSON body tolerantly, and throws Error(server error message or
+ *  HTTP status) on a non-2xx response. Callers keep their own UI handling.
+ *  opts.method overrides the HTTP verb (default POST).
+ */
+window.postJson = async function (url, body, opts = {}) {
+    const res = await csrfFetch(url, {
+        method: opts.method || 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body || {}),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+    return data;
+};

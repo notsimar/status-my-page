@@ -110,8 +110,6 @@ header h1 {
     letter-spacing: -0.03em;
 }
 
-.subtitle { color: var(--text-muted); margin-top: 0.4rem; font-size: 0.95rem; }
-
 .overall-badge {
     display: inline-block;
     margin-top: 1rem;
@@ -279,9 +277,6 @@ body.admin .status-row:has(.drag-handle:hover) .drag-handle { opacity: 1; }
     border-style: dashed;
 }
 
-.status-row.drag-over-top { border-top: 2px solid var(--accent); border-bottom-color: var(--border); }
-.status-row.drag-over-bottom { border-bottom: 2px solid var(--accent); border-top-color: var(--border); }
-
 /* ── Delete button (admin only) ─────────────────────── */
 .btn-delete {
     display: none;
@@ -417,7 +412,6 @@ body.admin .btn-delete { display: flex; }
     z-index: 100;
 }
 
-.modal.hidden { display: none; }
 .hidden { display: none !important; }
 
 .modal-content {
@@ -447,7 +441,6 @@ body.admin .btn-delete { display: flex; }
 .modal-content input::placeholder { color: var(--placeholder); }
 
 .error { color: var(--red); font-size: 0.82rem; margin-bottom: 0.6rem; min-height: 1.4em; }
-.error.hidden { display: none; }
 
 .modal-actions { display: flex; justify-content: flex-end; margin-top: 1rem; }
 
@@ -681,11 +674,6 @@ body.admin .btn-history-clear { display: flex; }
     color: var(--green);
 }
 
-.history-entry[data-event="red"] .history-icon.status,
-.history-icon.status.red-change {
-    color: var(--red);
-}
-
 .history-icon.notes {
     color: var(--accent);
 }
@@ -768,8 +756,6 @@ body.admin .btn-history-clear { display: flex; }
     border-collapse: collapse;
     font-size: 0.85rem;
 }
-
-.healthcheck-table.hidden { display: none; }
 
 .healthcheck-table th,
 .healthcheck-table td {
@@ -855,8 +841,6 @@ body.admin .btn-history-clear { display: flex; }
     font-size: 0.9rem;
 }
 
-.empty-state.hidden { display: none; }
-
 /* ── Healthcheck Modal Form ─────────────────────────────────────── */
 .form-row {
     margin-bottom: 1rem;
@@ -916,8 +900,6 @@ body.admin .btn-history-clear { display: flex; }
     font-size: 0.7rem;
     color: var(--text-muted);
 }
-
-.hc-type-field.hidden { display: none; }
 
 /* Modal responsive */
 @media (max-width: 640px) {
