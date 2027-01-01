@@ -54,13 +54,6 @@ def list_templates() -> list[dict]:
     return [_row(r) for r in rows]
 
 
-def get_template(template_id: int) -> dict | None:
-    with get_connection() as db:
-        row = db.execute("SELECT * FROM update_templates WHERE id = ?",
-                         (template_id,)).fetchone()
-    return _row(row) if row else None
-
-
 def create_template(name: str, body: str) -> dict:
     name = _clean_name(name)
     body = _clean_body(body)

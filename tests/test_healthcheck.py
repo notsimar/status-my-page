@@ -29,12 +29,14 @@ import statuspage.config as _cfg
 import constants as _consts
 import statuspage.auth as _auth
 import healthcheck as _hc
+from statuspage import healthcheck_probes as _probes
 import statuspage.db as _dbmod
 import statuspage.config as _lc
 import statuspage.config as _gbd
 import statuspage.config as _gdp
 import statuspage.config as _gcp
 import app as app_obj
+from conftest import write_config
 
 # ─── _safe_url ──────────────────────────────────────────────────
 
@@ -111,18 +113,13 @@ class TestSafeHost:
 class TestParseHealthchecks:
     """Config parsing logic: sanitisation, defaults, edge cases."""
 
-    def _write(self, A, data):
-        """Helper to write config.yaml on disk."""
-        with open(str(_cfg.get_config_path()), "w") as f:
-            yaml.dump(data, f, default_flow_style=False, sort_keys=False)
-
     def test_no_healthcheck_section(self, A):
-        self._write(A, {"items": ["SvcA"], "_runtime": {}})
+        write_config(A, {"items": ["SvcA"], "_runtime": {}})
         assert _hc._parse_healthchecks() == {}
 
     def test_valid_single_entry(self, A):
         """Minimal valid entry gets parsed correctly."""
-        self._write(
+        write_config(
             A,
             {
                 "items": ["SvcA"],
@@ -133,13 +130,13 @@ class TestParseHealthchecks:
         hc = _hc._parse_healthchecks()
         assert "SvcA" in hc
         assert hc["SvcA"]["url"] == "http://localhost:8080/"
-        assert hc["SvcA"]["interval"] == _consts.HEALTHCHECK_INTERVAL_DEFAULT
-        assert hc["SvcA"]["timeout"] == _consts.HEALTHCHECK_TIMEOUT_DEFAULT
-        assert hc["SvcA"]["retries"] == _consts.HEALTHCHECK_RETRIES_DEFAULT
+        assert hc["SvcA"]["interval"] == _probes.HEALTHCHECK_INTERVAL_DEFAULT
+        assert hc["SvcA"]["timeout"] == _probes.HEALTHCHECK_TIMEOUT_DEFAULT
+        assert hc["SvcA"]["retries"] == _probes.HEALTHCHECK_RETRIES_DEFAULT
         assert 200 in hc["SvcA"]["healthy_codes"]
 
     def test_custom_interval_timeout_retries(self, A):
-        self._write(
+        write_config(
             A,
             {
                 "items": ["SvcA"],
@@ -160,7 +157,7 @@ class TestParseHealthchecks:
         assert hc["SvcA"]["retries"] == 5
 
     def test_custom_healthy_codes(self, A):
-        self._write(
+        write_config(
             A,
             {
                 "items": ["SvcA"],
@@ -173,28 +170,28 @@ class TestParseHealthchecks:
 
     # ── Rejected entries ──────────────────────────────────
     def test_missing_url_skipped(self, A):
-        self._write(A, {"items": ["SvcA"], "_runtime": {}, "healthchecks": {"SvcA": {"interval": 30}}})
+        write_config(A, {"items": ["SvcA"], "_runtime": {}, "healthchecks": {"SvcA": {"interval": 30}}})
         assert _hc._parse_healthchecks() == {}
 
     def test_non_string_url_skipped(self, A):
-        self._write(A, {"items": ["SvcA"], "_runtime": {}, "healthchecks": {"SvcA": {"url": 12345}}})
+        write_config(A, {"items": ["SvcA"], "_runtime": {}, "healthchecks": {"SvcA": {"url": 12345}}})
         assert _hc._parse_healthchecks() == {}
 
     def test_non_http_url_rejected(self, A):
-        self._write(
+        write_config(
             A, {"items": ["SvcA"], "_runtime": {}, "healthchecks": {"SvcA": {"url": "file:///etc/passwd"}}}
         )
         assert _hc._parse_healthchecks() == {}
 
     def test_negative_interval_skipped(self, A):
-        self._write(
+        write_config(
             A,
             {"items": ["SvcA"], "_runtime": {}, "healthchecks": {"SvcA": {"url": "http://localhost/", "interval": -5}}},
         )
         assert _hc._parse_healthchecks() == {}
 
     def test_non_numeric_interval_skipped(self, A):
-        self._write(
+        write_config(
             A,
             {
                 "items": ["SvcA"],
@@ -205,17 +202,17 @@ class TestParseHealthchecks:
         assert _hc._parse_healthchecks() == {}
 
     def test_details_not_dict_skipped(self, A):
-        self._write(
+        write_config(
             A, {"items": ["SvcA"], "_runtime": {}, "healthchecks": {"SvcA": "http://localhost/"}}
         )
         assert _hc._parse_healthchecks() == {}
 
     def test_empty_url_string_skipped(self, A):
-        self._write(A, {"items": ["SvcA"], "_runtime": {}, "healthchecks": {"SvcA": {"url": ""}}})
+        write_config(A, {"items": ["SvcA"], "_runtime": {}, "healthchecks": {"SvcA": {"url": ""}}})
         assert _hc._parse_healthchecks() == {}
 
     def test_whitespace_url_trimmed(self, A):
-        self._write(
+        write_config(
             A,
             {
                 "items": ["SvcA"],
@@ -228,7 +225,7 @@ class TestParseHealthchecks:
         assert hc["My Svc"]["url"] == "http://localhost/"
 
     def test_multiple_services_parsed(self, A):
-        self._write(
+        write_config(
             A,
             {
                 "items": ["SvcA", "SvcB"],
@@ -244,7 +241,7 @@ class TestParseHealthchecks:
         assert hc["SvcA"]["interval"] != hc["SvcB"]["interval"]
 
     def test_bad_healthy_codes_defaults_to_200(self, A):
-        self._write(
+        write_config(
             A,
             {
                 "items": ["SvcA"],
@@ -265,7 +262,7 @@ class TestParseHealthchecks:
         assert _hc._parse_healthchecks() == {}
 
     def test_ping_healthcheck_explicit_type(self, A):
-        self._write(
+        write_config(
             A,
             {
                 "items": ["Router"],
@@ -283,7 +280,7 @@ class TestParseHealthchecks:
         assert hc["Router"]["timeout"] == 2
 
     def test_ping_healthcheck_auto_detect_from_host(self, A):
-        self._write(
+        write_config(
             A,
             {
                 "items": ["Gateway"],
@@ -299,7 +296,7 @@ class TestParseHealthchecks:
         assert hc["Gateway"]["host"] == "10.0.0.1"
 
     def test_tcp_healthcheck_explicit_type(self, A):
-        self._write(
+        write_config(
             A,
             {
                 "items": ["Database"],
@@ -318,7 +315,7 @@ class TestParseHealthchecks:
         assert hc["Database"]["timeout"] == 2
 
     def test_tcp_healthcheck_auto_detect_from_host_port(self, A):
-        self._write(
+        write_config(
             A,
             {
                 "items": ["Redis"],
@@ -335,7 +332,7 @@ class TestParseHealthchecks:
         assert hc["Redis"]["port"] == 6379
 
     def test_tcp_missing_host_skipped(self, A):
-        self._write(
+        write_config(
             A,
             {
                 "items": ["SvcA"],
@@ -346,7 +343,7 @@ class TestParseHealthchecks:
         assert _hc._parse_healthchecks() == {}
 
     def test_tcp_missing_port_skipped(self, A):
-        self._write(
+        write_config(
             A,
             {
                 "items": ["SvcA"],
@@ -357,7 +354,7 @@ class TestParseHealthchecks:
         assert _hc._parse_healthchecks() == {}
 
     def test_tcp_invalid_port_skipped(self, A):
-        self._write(
+        write_config(
             A,
             {
                 "items": ["SvcA"],
@@ -368,7 +365,7 @@ class TestParseHealthchecks:
         assert _hc._parse_healthchecks() == {}
 
     def test_tcp_negative_port_skipped(self, A):
-        self._write(
+        write_config(
             A,
             {
                 "items": ["SvcA"],
@@ -379,7 +376,7 @@ class TestParseHealthchecks:
         assert _hc._parse_healthchecks() == {}
 
     def test_tcp_invalid_host_rejected(self, A):
-        self._write(
+        write_config(
             A,
             {
                 "items": ["SvcA"],

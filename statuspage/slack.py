@@ -62,10 +62,6 @@ def get_slack_config() -> dict:
             "channel": channel, "max_queue": max_queue}
 
 
-def is_slack_enabled() -> bool:
-    return get_slack_config()["enabled"] and bool(get_slack_config()["webhook_url"])
-
-
 def _mask_webhook(url: str) -> str:
     """Redact everything after /services/ so tokens never leave the server."""
     if not url:

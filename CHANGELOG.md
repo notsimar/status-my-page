@@ -6,7 +6,53 @@ HEAD.
 
 ## [Unreleased]
 
+### Removed
+- `input_filter.sanitize_text()` / `sanitize_xss()` — no production callers;
+  every field path uses the rejection-only `validate_*` checks plus Jinja
+  auto-escaping.
+- Zero-caller helpers: `slack.is_slack_enabled`, `db.get_item_name`,
+  `maintenance.upcoming_windows`, `groups.get_group`,
+  `update_templates.get_template`, `config.get_item_names`,
+  `config.get_static_dir`, `metrics.ERROR_CLASSES`, and the
+  `db.restore_runtime_overrides` / `db.restore_history_from_yaml` no-ops
+  (with their `init_db` call sites).
+- `db.sync_db_to_config` now returns the inserted count alone; its always-zero
+  `deleted_count` and the unreachable "removed" branch in `init_db` are gone.
+- Dead `constants.py` keys: `HISTORY_RUNTIME_CAP`, `DEFAULT_HOST`,
+  `DEFAULT_PORT`, `DEFAULT_SECRET_KEY_ENV`, `STATUS_SORT_ORDER`,
+  `MAX_TEXT_LENGTH` / `MAX_NAME_LENGTH` / `MAX_USERNAME_LENGTH` (the live
+  copies live in `input_filter.py`), and the `HEALTHCHECK_*` /
+  `CURL_MAX_REDIRS` defaults (the copies in `healthcheck_probes.py` are the
+  single source production reads).
+- Seven unreachable `isinstance(data, dict)` "Invalid JSON" guards sitting
+  after `validate_json_data()` (which already raises `InputRejected`):
+  `routes_admin` slack + settings, `routes_notifications`,
+  `routes_incidents`, `routes_maintenance`, `routes_templates`,
+  `routes_groups`. Array bodies still return 400 JSON via the
+  `InputRejected` handler (verified live). The lookalike guards in
+  `routes_publish` / `routes_uptime` are reachable (raw `get_json`) and were
+  kept.
+
 ### Fixed
+- Unused imports in `statuspage/_healthcheck_impl.py` (`ipaddress`, `re`,
+  `urlparse`); `import subprocess` is retained because the healthcheck shim
+  re-exports it and the suite patches `hc.subprocess.run`.
+- `errors.wants_json()`: the `path == "/metrics"` special case was redundant
+  with `_API_PREFIXES`.
+- `render.viewer_item()`: dropped the unused `now` parameter; dropped the
+  unused top-level `items=` template kwarg in `render_static_page` and
+  `routes_public` (both templates read rows only via `group['items']`).
+- `auth.get_admin_user()` pass-through wrapper removed; `login_route` calls
+  the `statuspage.config` getter directly.
+- Duplicated tcp-port validation in `routes_healthcheck` extracted to one
+  `_clean_port()` helper used by create and update (error strings and
+  required-vs-optional semantics unchanged).
+- Test dedup: the `_write` yaml-config helper copied in six classes across
+  `test_healthcheck.py` / `test_healthcheck_mc_dc.py` now lives once in
+  `tests/conftest.py` (`write_config`).
+- Stale provenance comments in `test_healthcheck_mc_dc.py` (D_hc1/D_hc2)
+  now cite the real sources: `_healthcheck_impl._probe_result` and
+  `healthcheck_probes.parse_healthchecks`.
 - CI: `scripts/validate.sh` now supplies a throwaway `STATUS_ADMIN_PASS_HASH`
   and `STATUS_SECRET_KEY` to its import-time checks (A2, C1, C2). On a fresh
   checkout with no `.env` — as in GitHub Actions — `import app` raised

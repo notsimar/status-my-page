@@ -291,10 +291,6 @@ def reload_config() -> dict:
 # ── Public accessors ────────────────────────────────────────────────
 
 
-def get_item_names() -> list[str]:
-    return _ITEM_NAMES
-
-
 def get_admin_user() -> str:
     return _CFG_ADMIN_USER
 
@@ -333,12 +329,6 @@ def get_archives_dir() -> Path:
     if ARCHIVES_DIR is None:
         raise RuntimeError("Config paths not initialized. Call init_config_paths() first.")
     return ARCHIVES_DIR
-
-
-def get_static_dir() -> Path:
-    if STATIC_DIR is None:
-        raise RuntimeError("Config paths not initialized. Call init_config_paths() first.")
-    return STATIC_DIR
 
 
 def _resolve_logo_rel() -> str | None:

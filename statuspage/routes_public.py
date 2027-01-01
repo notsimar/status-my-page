@@ -54,7 +54,7 @@ def status_page():
         # P7: anonymous visitors get only the login page (no status data).
         return render_template("login.html", page_title=get_page_title())
     return render_template(
-        "index.html", items=items, groups=grouped, incidents=incidents,
+        "index.html", groups=grouped, incidents=incidents,
         maintenance=windows,
         session_admin=is_admin, csrf_token=csrf,
         history_enabled=history_enabled(), healthchecks_enabled=healthchecks_enabled(),

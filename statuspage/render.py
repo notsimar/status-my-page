@@ -79,7 +79,7 @@ VIEWER_MAINTENANCE_FIELDS = (
 )
 
 
-def viewer_item(item, active_maintenance=None, now=None, reliability=None) -> dict:
+def viewer_item(item, active_maintenance=None, reliability=None) -> dict:
     """Project one status row onto the viewer allowlist.
 
     A note on a green service is internal: the page hides it with CSS but it
@@ -179,7 +179,7 @@ def build_snapshot_from_live(generated_at: str | None = None,
     conn = get_connection()
     try:
         items = [
-            viewer_item(it, windows, now_dt,
+            viewer_item(it, windows,
                         rollups_mod.reliability_for_service(conn, it["name"], now_dt))
             for it in get_all_status_items()
         ]
@@ -232,7 +232,6 @@ def render_static_page(snapshot: dict) -> str:
         groups = [{"name": "", "owner": "", "contact_url": "", "items": items}]
     return template.render(
         title=snapshot["title"],
-        items=items,
         groups=groups,
         incidents=snapshot.get("incidents") or [],
         maintenance=snapshot.get("maintenance") or [],

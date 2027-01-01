@@ -410,14 +410,13 @@ def compute_seed_items() -> list[str]:
     return seed_items
 
 
-def sync_db_to_config(db: sqlite3.Connection, config_items: list[str]) -> tuple[int, int]:
+def sync_db_to_config(db: sqlite3.Connection, config_items: list[str]) -> int:
     """Sync DB rows to add any newly defined items from config_items without deleting existing items in DB.
     
     config.yaml is read-only input used to seed/add items.
     The database is the single source of truth for existing items and their state.
-    Returns (deleted_count, inserted_count) where deleted_count is 0.
+    Returns inserted_count.
     """
-    deleted_count = 0
     inserted_count = 0
 
     existing_rows = {row[0] for row in
@@ -433,17 +432,7 @@ def sync_db_to_config(db: sqlite3.Connection, config_items: list[str]) -> tuple[
         )
         inserted_count = len(new_items)
 
-    return deleted_count, inserted_count
-
-
-def restore_runtime_overrides(db: sqlite3.Connection, seed_set: set[str]) -> None:
-    """No-op: DB maintains its own state."""
-    pass
-
-
-def restore_history_from_yaml(db: sqlite3.Connection) -> None:
-    """No-op: DB maintains its own state."""
-    pass
+    return inserted_count
 
 
 def init_db() -> None:
@@ -460,24 +449,18 @@ def init_db() -> None:
     db_path.parent.mkdir(parents=True, exist_ok=True)
 
     seed_items = compute_seed_items()
-    seed_set = set(seed_items)
 
     with db_write_lock():
         db = sqlite3.connect(str(db_path), timeout=30)
         db.row_factory = sqlite3.Row
         try:
             apply_migrations(db)
-            deleted_count, inserted_count = sync_db_to_config(db, seed_items)
-            restore_runtime_overrides(db, seed_set)
+            inserted_count = sync_db_to_config(db, seed_items)
 
             action = f'Rebuilt {len(seed_items)} config items from config.yaml'
-            if deleted_count:
-                action += f" ({deleted_count} removed)"
             if inserted_count:
                 action += f", {inserted_count} added"
             print(action)
-
-            restore_history_from_yaml(db)
 
             db.commit()
         finally:
@@ -580,11 +563,6 @@ def get_item_by_id(db: sqlite3.Connection, item_id: int):
     return db.execute("SELECT id, name, status, notes, position FROM status_items WHERE id=?", (item_id,)).fetchone()
 
 
-def get_item_name(db: sqlite3.Connection, item_id: int) -> str | None:
-    row = db.execute("SELECT name FROM status_items WHERE id=?", (item_id,)).fetchone()
-    return row["name"] if row else None
-
-
 # ── Mutations ───────────────────────────────────────────────────────
 
 def toggle_status(db: sqlite3.Connection, item_id: int) -> str:
@@ -596,8 +574,6 @@ def toggle_status(db: sqlite3.Connection, item_id: int) -> str:
         return "green"
 
     current = row["status"]
-    # Use STATUS_SORT_ORDER to determine next (green=2, degraded=1, red=0)
-    # But the cycle is green → degraded → red → green
     cycle_order = ["green", "degraded", "red"]
     next_idx = (cycle_order.index(current) + 1) % len(cycle_order)
     new_status = cycle_order[next_idx]

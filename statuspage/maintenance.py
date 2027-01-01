@@ -113,10 +113,6 @@ def active_windows(now: dt.datetime | None = None) -> list[dict]:
     return [w for w in list_windows(True, now) if w["state"] == "active"]
 
 
-def upcoming_windows(now: dt.datetime | None = None) -> list[dict]:
-    return [w for w in list_windows(True, now) if w["state"] == "upcoming"]
-
-
 def active_and_upcoming(now: dt.datetime | None = None) -> list[dict]:
     return [w for w in list_windows(True, now) if w["state"] in ("active", "upcoming")]
 

@@ -68,13 +68,6 @@ def list_groups() -> list[dict]:
     return [_row(r) for r in rows]
 
 
-def get_group(group_id: int) -> dict | None:
-    with get_connection() as db:
-        row = db.execute("SELECT * FROM service_groups WHERE id = ?",
-                         (group_id,)).fetchone()
-    return _row(row) if row else None
-
-
 def create_group(name: str, owner: str = "", contact_url: str = "",
                  position: int | None = None) -> dict:
     name = _clean_name(name)

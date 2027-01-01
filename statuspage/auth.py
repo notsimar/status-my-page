@@ -17,7 +17,7 @@ from functools import wraps
 from flask import abort, request, session, jsonify
 from werkzeug.security import check_password_hash
 
-from statuspage.config import get_admin_user as config_get_admin_user
+from statuspage.config import get_admin_user
 from statuspage.logging_setup import client_ip
 from constants import (
     MAX_LOGIN_ATTEMPTS,
@@ -48,10 +48,6 @@ def init_admin_auth() -> None:
             "  python3 -c 'from werkzeug.security import generate_password_hash; print(generate_password_hash(\"your-password\"))'"
         )
     ADMIN_PASS_HASH = admin_hash_env
-
-
-def get_admin_user() -> str:
-    return config_get_admin_user()
 
 
 def get_admin_pass_hash() -> str:

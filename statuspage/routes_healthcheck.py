@@ -160,6 +160,24 @@ def _validate_numeric_fields(data: dict) -> tuple[dict[str, int], str | None]:
     return fields, None
 
 
+def _clean_port(value) -> tuple[int | None, str | None]:
+    """Sanitize a tcp port (mirrors _validate_numeric_fields rules).
+
+    Returns (port, error). Booleans and non-integral floats are rejected,
+    other values go through int() and must land in 1..65535. The caller
+    owns the required-vs-optional decision (whether ``None`` is legal).
+    """
+    if isinstance(value, bool) or (isinstance(value, float) and not value.is_integer()):
+        return None, "port must be an integer"
+    try:
+        port = int(value)
+    except (TypeError, ValueError):
+        return None, "port must be an integer"
+    if not (1 <= port <= 65535):
+        return None, "port must be between 1 and 65535"
+    return port, None
+
+
 @require_admin()
 def api_healthchecks_create():
     """Create a new healthcheck configuration."""
@@ -251,16 +269,9 @@ def api_healthchecks_create():
         port = data.get("port")
         if port is None:
             return jsonify(error="port is required for tcp type"), 400
-        if isinstance(port, bool):
-            return jsonify(error="port must be an integer"), 400
-        if isinstance(port, float) and not port.is_integer():
-            return jsonify(error="port must be an integer"), 400
-        try:
-            port = int(port)
-        except (TypeError, ValueError):
-            return jsonify(error="port must be an integer"), 400
-        if not (1 <= port <= 65535):
-            return jsonify(error="port must be between 1 and 65535"), 400
+        port, err = _clean_port(port)
+        if err:
+            return jsonify(error=err), 400
         hc_config["port"] = port
 
     # Optional target service linking (defaults to check name if omitted).
@@ -394,14 +405,9 @@ def _apply_healthchecks_update(name: str, data: dict):
 
         port = data.get("port")
         if port is not None:
-            if isinstance(port, bool) or (isinstance(port, float) and not port.is_integer()):
-                return jsonify(error="port must be an integer"), 400
-            try:
-                port = int(port)
-            except (TypeError, ValueError):
-                return jsonify(error="port must be an integer"), 400
-            if not (1 <= port <= 65535):
-                return jsonify(error="port must be between 1 and 65535"), 400
+            port, err = _clean_port(port)
+            if err:
+                return jsonify(error=err), 400
             hc_config["port"] = port
 
     numeric, err = _validate_numeric_fields(data)

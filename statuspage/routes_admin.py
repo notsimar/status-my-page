@@ -122,8 +122,6 @@ def api_slack_update():
     The full webhook token is never returned to the client.
     """
     data = validate_json_data(request.get_json(silent=True))
-    if not isinstance(data, dict):
-        return jsonify(error="Invalid JSON"), 400
 
     conf = slack_mod.get_slack_config()
     changed = False
@@ -176,8 +174,6 @@ def api_settings_update():
     Persists to config.yaml ``settings: ...``.
     """
     data = validate_json_data(request.get_json(silent=True))
-    if not isinstance(data, dict):
-        return jsonify(error="Invalid JSON"), 400
 
     if ("history_enabled" not in data and "healthchecks_enabled" not in data
             and "admin_only" not in data):

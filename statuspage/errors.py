@@ -56,8 +56,6 @@ def _rid() -> str:
 def wants_json() -> bool:
     """True when the caller is an API client rather than a browser."""
     path = request.path or ""
-    if path == "/metrics":
-        return True
     return path.startswith(_API_PREFIXES)
 
 

@@ -15,7 +15,6 @@ import statuspage.services as _svc
 import app as app_obj
 from input_filter import (
     InputRejected,
-    sanitize_text,
     validate_name, NameChars,
     validate_notes,
     validate_user_input,
@@ -190,46 +189,6 @@ class TestCheckShellInjection:
         for s in ["hello world", "version 2.0", "$100 bill"]:
             # Note: lone $ without () is fine per our pattern
             pass
-
-
-# ─── sanitize_text ──────────────────────────────────────────────────
-
-class TestSanitizeText:
-    def test_normal_text(self):
-        result = sanitize_text("Service is OK", field="test")
-        assert result == "Service is OK"
-
-    def test_strips_whitespace(self):
-        result = sanitize_text("  hello  ", field="test")
-        assert result == "hello"
-
-    def test_rejects_xss(self):
-        with pytest.raises(InputRejected, match="XSS"):
-            sanitize_text("<script>alert(1)</script>", field="xss-test")
-
-    def test_rejects_sqli(self):
-        with pytest.raises(InputRejected, match="SQLi"):
-            sanitize_text("'; DROP TABLE users;--", field="sqli-test")
-
-    def test_rejects_path_traversal(self):
-        with pytest.raises(InputRejected, match="path traversal"):
-            sanitize_text("../../etc/passwd", field="path-test")
-
-    def test_rejects_over_length(self):
-        with pytest.raises(InputRejected, match="max length"):
-            sanitize_text("x" * 1000, max_length=100, field="long-test")
-
-    def test_rejects_non_string(self):
-        with pytest.raises(InputRejected, match="expected string"):
-            sanitize_text(123)
-
-    def test_rejects_shell_injection(self):
-        with pytest.raises(InputRejected, match="shell metacharacters"):
-            sanitize_text("service_$(whoami)")
-
-    def test_escapes_html_entities(self):
-        result = sanitize_text("<b>bold</b>", field="html-test")
-        assert "<" not in result and ">" not in result
 
 
 # ─── validate_name ──────────────────────────────────────────────────

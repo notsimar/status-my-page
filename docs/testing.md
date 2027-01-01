@@ -231,7 +231,6 @@ Pins the logging/error-handling contract:
 - SQLi detection (compound patterns: UNION SELECT, OR 1=1, comments, stacked queries)
 - Path traversal (../, %2e%2e/)
 - Shell injection (backticks, $(), &&, ||, ;)
-- sanitize_text: length limits, HTML escaping, non-string rejection
 - validate_name: strict/relaxed charsets, length, XSS/SQLi/path/shell rejection
 - validate_notes: empty allowed, XSS/SQLi rejection, max length
 - validate_user_input: XSS/SQLi/path/shell in username/password
@@ -421,7 +420,7 @@ python -m pytest tests/ -v
 
 The structural suite is deliberately **brittle** because it should fail if a guard's logic changes — the condition truth table will no longer match expected outputs. This is intentional: any regression in security guards or restoration logic must surface as a test failure.
 
-**Test suite size: 945 tests** (measured 2026-12-31, Python 3.14.4). Per-module
+**Test suite size: 935 tests** (measured 2027-01-01, Python 3.14.4). Per-module
 coverage below was measured the same day with `pytest-cov` over source only
 (`--cov=app --cov=constants --cov=input_filter --cov=healthcheck --cov=statuspage`);
 total statement coverage is **85%**:

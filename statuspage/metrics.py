@@ -44,20 +44,6 @@ _CURL_RC_CLASSES = {
     60: "tls",         # certificate verification failed
 }
 
-# Ordered worst-first for display; also the documented enum for error_class.
-ERROR_CLASSES = (
-    "timeout",
-    "dns",
-    "refused",
-    "tls",
-    "http_5xx",
-    "http_4xx",
-    "body_mismatch",
-    "keyword_failure",
-    "no_response",
-    "probe_error",
-)
-
 _ctx = threading.local()
 
 

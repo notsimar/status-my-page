@@ -9,7 +9,7 @@ Mitigates:
   - Encoding bombs: enforces max length, rejects oversized payloads
 
 Usage:
-    from input_filter import sanitize_text, validate_name, validate_notes, validate_user_input
+    from input_filter import validate_name, validate_notes, validate_user_input
 
     name = validate_name(raw_data.get("name", ""))   # raises InputRejected on bad input
     notes = validate_notes(raw_data.get("notes", ""))
@@ -18,7 +18,6 @@ from __future__ import annotations
 
 import re
 from enum import Enum, auto
-from html import escape as _html_escape
 
 
 # ── Exception ────────────────────────────────────────────────────────
@@ -32,7 +31,7 @@ class InputRejected(Exception):
 
 
 # ── Limits ───────────────────────────────────────────────────────────
-MAX_TEXT_LENGTH = 2000         # hard cap for free-text fields (notes, etc.); mirrors constants.MAX_TEXT_LENGTH
+MAX_TEXT_LENGTH = 2000         # hard cap for free-text fields (notes, etc.)
 MAX_NAME_LENGTH = 128          # service name
 MAX_USERNAME_LENGTH = 64       # login username/password per-field
 
@@ -69,8 +68,8 @@ SQLI_COMPOUND_PATTERNS = [
 ]
 
 # ── AGGRESSIVE: single-token indicators (bare `--`, `; word`, 0x hex).
-#    Only checked by sanitize_text(), the free-text sanitizer for shell-
-#    injection-proximate fields. NOT applied to notes or names: bare
+#    Checked only via check_sqli_patterns(), which validate_user_input()
+#    applies to usernames. NOT applied to notes or names: bare
 #    semicolons, double-hyphens, and hex strings are legitimate in status
 #    notes ("rollback; retry at noon", "v1.2 -- stable release"), and all
 #    SQL in this app is parameterized, so this tier adds only friction.
@@ -83,7 +82,7 @@ SQLI_AGGRESSIVE_PATTERNS = [
     re.compile(r'0x[0-9a-fA-F]{2,}', re.IGNORECASE),
 ]
 
-# Legacy umbrella: compound + aggressive (sanitize_text uses this).
+# Legacy umbrella: compound + aggressive (used by check_sqli_patterns).
 SQLI_PATTERNS = SQLI_COMPOUND_PATTERNS + SQLI_AGGRESSIVE_PATTERNS
 
 # Path traversal / filesystem escape
@@ -102,16 +101,6 @@ def strip_control_chars(text: str) -> str:
     """Remove null bytes, control characters (except common whitespace)."""
     # Keep \t \n \r as printable whitespace; strip everything else < 0x20
     return re.sub(r'[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]', '', text)
-
-
-def sanitize_xss(text: str) -> str:
-    """HTML-escape all special characters to prevent XSS rendering.
-
-    This is the primary defense for any text that may be rendered in HTML
-    contexts where auto-escaping isn't guaranteed (e.g., API JSON responses
-    interpolated directly into HTML). Prefer `.textContent` / Jinja auto-escape.
-    """
-    return _html_escape(text, quote=True)
 
 
 def check_xss_patterns(text: str) -> bool:
@@ -156,53 +145,6 @@ def check_shell_injection(text: str) -> bool:
         if pat.search(text):
             return True
     return False
-
-
-# ── General-purpose sanitizer ───────────────────────────────────────
-
-def sanitize_text(text: str, *, max_length: int = MAX_TEXT_LENGTH,
-                  strip_html: bool = True, field: str = "input") -> str:
-    """General-purpose text sanitizer. Applies all filters and raises on rejection.
-
-    Steps:
-      1. Type check (must be str)
-      2. Strip control characters / null bytes
-      3. Enforce max length
-      4. Check for XSS, SQLi, path traversal, shell injection patterns
-      5. HTML-escape if requested
-      6. Strip leading/trailing whitespace
-
-    Returns the sanitized string or raises InputRejected.
-    """
-    if not isinstance(text, str):
-        raise InputRejected(f"expected string, got {type(text).__name__}", field)
-
-    # Step 1: strip control chars (null bytes, etc.)
-    text = strip_control_chars(text)
-
-    # Step 2: enforce length BEFORE pattern checks (saves CPU on bombs)
-    if len(text) > max_length:
-        raise InputRejected(f"exceeds max length {max_length}", field)
-
-    # Step 3: fuzzing / injection detection (rejection-only, no false blocks
-    # on normal text containing SQL keywords incidentally — patterns are compound)
-    if check_xss_patterns(text):
-        raise InputRejected("contains forbidden characters (XSS)", field)
-    if check_sqli_patterns(text):
-        raise InputRejected("contains forbidden characters (SQLi)", field)
-    if check_path_traversal(text):
-        raise InputRejected("contains path traversal", field)
-    if check_shell_injection(text):
-        raise InputRejected("contains shell metacharacters", field)
-
-    # Step 4: HTML escape
-    if strip_html:
-        text = sanitize_xss(text)
-
-    # Step 5: whitespace
-    text = text.strip()
-
-    return text
 
 
 # ── Field-specific validators ────────────────────────────────────────

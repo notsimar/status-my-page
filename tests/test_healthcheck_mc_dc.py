@@ -27,10 +27,12 @@ import pytest
 import yaml
 import statuspage.config as _cfg
 import healthcheck as _hc
+from conftest import write_config
 
 
 # ─── D_hc1: curl health result gate ──────────────────────────────
-# Expression (app.py L222): if code is not None and code in hc["healthy_codes"]:
+# Expression (statuspage/_healthcheck_impl.py:238, _probe_result()):
+#   is_healthy = (code is not None and code in hc.get("healthy_codes", {200}) and body_ok)
 #   Outcome when True  -> service marked green, fail_counter reset.
 #   Outcome when False -> fail_counter incremented, eventually -> degraded/red.
 #
@@ -49,14 +51,10 @@ import healthcheck as _hc
 class Test_Dhc1_HealthResultGate:
     """MC/DC for the healthy-result guard on L222 inside _healthcheck_worker()."""
 
-    def _write(self, A, data):
-        with open(str(_cfg.get_config_path()), "w") as f:
-            yaml.dump(data, f, default_flow_style=False, sort_keys=False)
-
     # ── T_hc1 baseline: C1=True, C2=True -> green path taken ─────
     def test_C1T_C2T__baseline_green(self, A):
         """Both True: code=200 and 200 in healthy_codes -> enters green branch."""
-        self._write(
+        write_config(
             A,
             {
                 "items": ["SvcA"],
@@ -77,7 +75,7 @@ class Test_Dhc1_HealthResultGate:
     # ── T_hc2: C1=False -> unhealthy path (None from curl failure) ──
     def test_C1_False__unhealthy_path(self, A):
         """C1=False (code=None, e.g. connection refused) -> skip healthy branch."""
-        self._write(
+        write_config(
             A,
             {
                 "items": ["SvcA"],
@@ -96,7 +94,7 @@ class Test_Dhc1_HealthResultGate:
     # ── T_hc3: C2=False (code exists but not whitelisted) -> unhealthy path ──
     def test_C1_True_C2_False__unhealthy_non_whitelisted(self, A):
         """C1=True but C2=False (e.g., code=404, healthy_codes={200}) -> unhealthy."""
-        self._write(
+        write_config(
             A,
             {
                 "items": ["SvcA"],
@@ -115,7 +113,7 @@ class Test_Dhc1_HealthResultGate:
     # ── Bonus: prove custom whitelisted codes work ───
     def test_custom_whitelisted_code__allowed(self, A):
         """Code=204 with healthy_codes=[200, 204] -> both conditions True."""
-        self._write(
+        write_config(
             A,
             {
                 "items": ["SvcA"],
@@ -133,7 +131,8 @@ class Test_Dhc1_HealthResultGate:
 
 
 # ─── D_hc2: URL sanitisation skip guard (documented) ──────────
-# Expression (app.py L124): if not url or not isinstance(url, str) or not url.strip(): continue
+# Expression (statuspage/healthcheck_probes.py:220, parse_healthchecks()):
+#   if not url or not isinstance(url, str) or not url.strip(): continue
 # Short-circuit OR-chain; any True causes the entry to be skipped.
 #   C1 = not url          (missing key / None)
 #   C2 = not isinstance(url, str)  (e.g., numeric URL in YAML)
@@ -142,15 +141,11 @@ class Test_Dhc1_HealthResultGate:
 class Test_Dhc2_UrlSanitisation:
     """MC/DC for the three-condition URL skip guard on L124 of _parse_healthchecks()."""
 
-    def _write(self, A, data):
-        with open(str(_cfg.get_config_path()), "w") as f:
-            yaml.dump(data, f, default_flow_style=False, sort_keys=False)
-
     # ── C1=True alone -> skip ──
     def test_C1_True_missing_url__skipped(self, A):
         """url key absent (None) -> entry rejected."""
 
-        self._write(
+        write_config(
             A,
             {
                 "items": ["SvcA"],
@@ -163,7 +158,7 @@ class Test_Dhc2_UrlSanitisation:
     # ── C2=True alone -> skip (url exists but is not string) ──
     def test_C2_True_non_string_url__skipped(self, A):
         """C1=False (url key present), C2=True (type=int) -> rejected."""
-        self._write(
+        write_config(
             A,
             {
                 "items": ["SvcA"],
@@ -175,7 +170,7 @@ class Test_Dhc2_UrlSanitisation:
 
     # ── C3=True alone -> skip (string but empty/whitespace) ──
     def test_C3_True_empty_string_url__skipped(self, A):
-        self._write(
+        write_config(
             A,
             {
                 "items": ["SvcA"],
@@ -187,7 +182,7 @@ class Test_Dhc2_UrlSanitisation:
 
     def test_C3_True_whitespace_only__skipped(self, A):
         """Whitespace-only URL string -> also rejected (C3=True)."""
-        self._write(
+        write_config(
             A,
             {
                 "items": ["SvcA"],
@@ -200,7 +195,7 @@ class Test_Dhc2_UrlSanitisation:
     # ── Baseline: all False -> entry proceeds ──
     def test_all_False__proceeds(self, A):
         """C1=F + C2=F + C3=F (valid non-empty http string) -> parsed successfully."""
-        self._write(
+        write_config(
             A,
             {
                 "items": ["SvcA"],
@@ -232,14 +227,10 @@ class Test_Dhc2_UrlSanitisation:
 class Test_Dhc3_TypeAutoDetection:
     """MC/DC for the type auto-detection chain in _parse_healthchecks()."""
 
-    def _write(self, A, data):
-        with open(str(_cfg.get_config_path()), "w") as f:
-            yaml.dump(data, f, default_flow_style=False, sort_keys=False)
-
     # ── C1=True alone -> soap ──────────────────────────────────────
     def test_C1_True_soap_action__type_soap(self, A):
         """soap_action present -> type=soap (C1=True, short-circuits rest)."""
-        self._write(
+        write_config(
             A,
             {
                 "items": ["SvcA"],
@@ -253,7 +244,7 @@ class Test_Dhc3_TypeAutoDetection:
 
     def test_C1_True_soap_body__type_soap(self, A):
         """soap_body present -> type=soap (C1=True)."""
-        self._write(
+        write_config(
             A,
             {
                 "items": ["SvcA"],
@@ -269,7 +260,7 @@ class Test_Dhc3_TypeAutoDetection:
     # ── C1=False, C2=True -> tcp ───────────────────────────────────
     def test_C1_False_C2_True_host_port__type_tcp(self, A):
         """No soap fields, host+port present -> type=tcp (C1=F, C2=T)."""
-        self._write(
+        write_config(
             A,
             {
                 "items": ["SvcA"],
@@ -284,7 +275,7 @@ class Test_Dhc3_TypeAutoDetection:
     # ── C1=False, C2=False, C3=True -> ping ────────────────────────
     def test_C1_False_C2_False_C3_True_host_only__type_ping(self, A):
         """No soap, no port, host present -> type=ping (C1=F, C2=F, C3=T)."""
-        self._write(
+        write_config(
             A,
             {
                 "items": ["SvcA"],
@@ -299,7 +290,7 @@ class Test_Dhc3_TypeAutoDetection:
     # ── C1=False, C2=False, C3=False, C4=True -> curl ──────────────
     def test_all_False_C4_True_url_only__type_curl(self, A):
         """No soap, no host, url present -> type=curl (C1=F, C2=F, C3=F, C4=T)."""
-        self._write(
+        write_config(
             A,
             {
                 "items": ["SvcA"],
@@ -314,7 +305,7 @@ class Test_Dhc3_TypeAutoDetection:
     # ── All False -> skipped ───────────────────────────────────────
     def test_all_False__skipped(self, A):
         """No recognisable fields -> entry skipped."""
-        self._write(
+        write_config(
             A,
             {
                 "items": ["SvcA"],
@@ -345,13 +336,9 @@ class Test_Dhc3_TypeAutoDetection:
 class Test_Dhc5_TcpValidation:
     """MC/DC for TCP host+port validation in _parse_healthchecks()."""
 
-    def _write(self, A, data):
-        with open(str(_cfg.get_config_path()), "w") as f:
-            yaml.dump(data, f, default_flow_style=False, sort_keys=False)
-
     def test_C1_True_missing_host__skipped(self, A):
         """C1=True: host key absent -> skipped."""
-        self._write(
+        write_config(
             A,
             {"items": ["SvcA"], "_runtime": {}, "healthchecks": {"SvcA": {"type": "tcp", "port": 5432}}},
         )
@@ -359,7 +346,7 @@ class Test_Dhc5_TcpValidation:
 
     def test_C1_True_non_string_host__skipped(self, A):
         """C1=True: host is int -> skipped."""
-        self._write(
+        write_config(
             A,
             {
                 "items": ["SvcA"],
@@ -371,7 +358,7 @@ class Test_Dhc5_TcpValidation:
 
     def test_C2_True_unsafe_host__skipped(self, A):
         """C2=True: host passes type check but fails _safe_host -> skipped."""
-        self._write(
+        write_config(
             A,
             {
                 "items": ["SvcA"],
@@ -383,7 +370,7 @@ class Test_Dhc5_TcpValidation:
 
     def test_C3_True_missing_port__skipped(self, A):
         """C3=True: port key absent -> skipped."""
-        self._write(
+        write_config(
             A,
             {
                 "items": ["SvcA"],
@@ -395,7 +382,7 @@ class Test_Dhc5_TcpValidation:
 
     def test_C3_True_invalid_port_zero__skipped(self, A):
         """C3=True: port=0 (out of range) -> skipped."""
-        self._write(
+        write_config(
             A,
             {
                 "items": ["SvcA"],
@@ -407,7 +394,7 @@ class Test_Dhc5_TcpValidation:
 
     def test_C3_True_invalid_port_high__skipped(self, A):
         """C3=True: port=70000 (out of range) -> skipped."""
-        self._write(
+        write_config(
             A,
             {
                 "items": ["SvcA"],
@@ -419,7 +406,7 @@ class Test_Dhc5_TcpValidation:
 
     def test_C3_True_negative_port__skipped(self, A):
         """C3=True: negative port -> skipped."""
-        self._write(
+        write_config(
             A,
             {
                 "items": ["SvcA"],
@@ -431,7 +418,7 @@ class Test_Dhc5_TcpValidation:
 
     def test_all_False_valid_host_port__proceeds(self, A):
         """All conditions False: valid host and port -> parsed."""
-        self._write(
+        write_config(
             A,
             {
                 "items": ["SvcA"],
@@ -467,10 +454,6 @@ class Test_Dhc5_TcpValidation:
 
 class Test_Dhc7_SoapResultGate:
     """MC/DC for SOAP healthy-result guard in _run_soap_check()."""
-
-    def _write(self, A, data):
-        with open(str(_cfg.get_config_path()), "w") as f:
-            yaml.dump(data, f, default_flow_style=False, sort_keys=False)
 
     def test_C1T_C2T__baseline_healthy(self, A):
         """Both True: code in healthy_codes AND expected_string found -> healthy."""

@@ -8,14 +8,11 @@ Supports automated background and on-demand health checking via:
 from __future__ import annotations
 
 import datetime as dt
-import ipaddress
-import re
 import sqlite3
-import subprocess
+import subprocess  # noqa: F401  — re-exported via the healthcheck shim; tests/test_healthcheck.py patches hc.subprocess.run
 import threading
 import time
 from pathlib import Path
-from urllib.parse import urlparse
 
 from statuspage import metrics as metrics_mod
 from statuspage.healthcheck_probes import (

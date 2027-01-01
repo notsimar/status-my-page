@@ -37,8 +37,6 @@ def api_notifications_update():
     from statuspage import notify as notify_mod
 
     data = validate_json_data(request.get_json(silent=True))
-    if not isinstance(data, dict):
-        return jsonify(error="Invalid JSON"), 400
 
     conf = notify_mod.get_config()
     try:

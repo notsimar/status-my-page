@@ -11,10 +11,7 @@ from statuspage.maintenance import (
 
 
 def _data() -> dict:
-    data = validate_json_data(request.get_json(silent=True))
-    if not isinstance(data, dict):
-        raise MaintenanceError("Invalid JSON")
-    return data
+    return validate_json_data(request.get_json(silent=True))
 
 
 def api_maintenance():

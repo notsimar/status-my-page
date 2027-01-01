@@ -123,6 +123,13 @@ def fake_slack_url():
 
 # ── Convenience helpers ────────────────────────────────────────
 
+def write_config(A, data):
+    """Write ``data`` as the session config.yaml (used by the healthcheck
+    suites; imported directly from conftest by the test modules)."""
+    with open(str(_cfg.get_config_path()), "w") as f:
+        yaml.dump(data, f, default_flow_style=False, sort_keys=False)
+
+
 def db_conn(A):
     """Open a raw sqlite3 connection to the current DB_PATH."""
     c = sqlite3.connect(str(_cfg.get_db_path()))

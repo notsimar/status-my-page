@@ -76,11 +76,6 @@ class TestNotesLengthCap:
         body = r.get_json()
         assert "max length" in body["error"]
 
-    def test_constants_and_input_filter_agree(self):
-        import constants
-        import input_filter
-        assert constants.MAX_TEXT_LENGTH == input_filter.MAX_TEXT_LENGTH == 2000
-
 
 class TestJson404OnMissingService:
     def test_toggle_missing_id_returns_json(self, admin, token):
