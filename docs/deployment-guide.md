@@ -21,7 +21,6 @@
 | Ubuntu/Debian | 20.04 LTS, 22.04 LTS | Works; systemd service installed in root mode |
 | Fedora/RHEL/CentOS | 38+ | dnf/yum |
 | Arch Linux | Rolling | Manual installation only (install.sh does not auto-detect pacman) |
-| macOS | 12+ (Monterey) | Development only (dev-setup.sh); not recommended for production |
 
 **Hardware minimum requirements:**
 - CPU: 1 core (any architecture x86_64 or aarch64)
@@ -44,14 +43,14 @@ normal user** — behavior adapts to how you invoke it:
   (`$HOME/.local/share/status-page`) and finishes with "start with
   `./start.sh`" (no systemd).
 
-> **Prerequisites are installed by you, not by the wizard:** `python3` (3.9+)
+> **Prerequisites are installed by you, not by the wizard:** `python3` (3.10+)
 > and `python3-venv` must already exist (the script fails fast with install
 > hints otherwise). The wizard manages the venv, app files, DB, credentials,
 > and (root mode) the systemd unit — it does not install system packages,
 > create a `statuspage` user, or write to `/etc/status-page`.
 
 ### Prerequisites
-- `python3` (3.9+) and `python3-venv` installed
+- `python3` (3.10+) and `python3-venv` installed
 - `curl` + `ping` (IP utils) if you plan to use healthchecks — the probe
   worker shells out to the CLI binaries
 - `pip` reachable (PyPI or the bundled `vendor/` wheels for air-gapped)
@@ -114,7 +113,7 @@ proxy or firewall.
 
 ### What the Wizard Does
 
-1. **Preflight** — confirms `python3` (3.9+) is present and normalizes the
+1. **Preflight** — confirms `python3` (3.10+) is present and normalizes the
    install path. Non-root: explicitly skips system packages / systemd.
 2. **Deploy files** — copies the app to `<install_path>/` (default
    `/opt/status-page` in root mode, `~/.local/share/status-page` otherwise;

@@ -42,12 +42,12 @@ A dark-themed, mobile-responsive dashboard showing monitored services with color
 
 | Requirement        | Minimum Version     | Notes                                                  |
 |--------------------|---------------------|--------------------------------------------------------|
-| Python             | 3.9+                | Tested on 3.9–3.14 with CPython (incl. macOS default 3.9.6) |
+| Python             | 3.10                | CPython 3.10–3.14 (CI-tested matrix)                       |
 | pip                | Any recent version  | Used only for `requirements.txt` (flask, gunicorn, pyyaml, python-dotenv) |
 | SQLite             | Bundled with Python | Database lives in `instance/status.db` (WAL mode auto) |
 | Optional: gunicorn | 20+                 | Production WSGI server (used by `install.sh`)          |
 
-**OS support:** Any Linux distro (Ubuntu, Debian, Fedora, RHEL, Arch, etc.) and macOS. The install script detects `apt`, `dnf`, or `yum` package managers automatically.
+**OS support:** Any Linux distro (Ubuntu, Debian, Fedora, RHEL, Arch, etc.). The install script detects `apt`, `dnf`, or `yum` package managers automatically.
 
 ---
 
@@ -468,7 +468,7 @@ healthchecks:
 | [docs/deployment-guide.md](docs/deployment-guide.md) | install.sh, manual systemd, Docker, reverse proxies, SSL, monitoring |
 | [docs/scripts-and-maintenance.md](docs/scripts-and-maintenance.md) | Every shell script: purpose, execution flow, safety features |
 | [docs/testing.md](docs/testing.md) | Test suite layout, running tests, MC/DC decision coverage |
-| [docs/functional-system-test-plan.md](docs/functional-system-test-plan.md) | Executable functional system-test specification (32 requirements, 33 cases, traceability matrix; 945-test suite baseline) |
+| [docs/functional-system-test-plan.md](docs/functional-system-test-plan.md) | Executable functional system-test specification (32 requirements, 33 cases, traceability matrix; 935-test suite baseline) |
 | [CHANGELOG.md](CHANGELOG.md) | Release history and unreleased changes |
 | [ROADMAP.md](ROADMAP.md) | Product roadmap: Phase 0–3 plan of record |
 | [README_MCDC.md](README_MCDC.md) | Structural-testing strategy (MC/DC proof tables) |
@@ -513,11 +513,9 @@ cp config.yaml.bak1 config.yaml
 | `lib.sh` | Shared error-reporting helpers (sourced by other scripts, not a CLI) | — |
 | `scripts/backup.sh` | Database + `config.yaml` backup / restore / list / prune (both files `0600`, 30-day default retention) | `./scripts/backup.sh --list` |
 | `scripts/backup_db.py` | Consistent SQLite backup + paired config copy/restore (the engine behind `backup.sh`) | `python3 scripts/backup_db.py --list` |
-| `scripts/export_db.py` | Database export utility | `python3 scripts/export_db.py` |
 | `scripts/build_release.sh` | Build a clean deployable `dist/*.tar.gz` from git-tracked files (refuses untagged HEAD) | `./scripts/build_release.sh` |
 | `scripts/docker-entrypoint.sh` | Docker entrypoint: seeds `config.yaml` into the mounted `instance/` volume once, then execs gunicorn | (container entrypoint) |
 | `scripts/install_logo.sh` | Install customer logos into `static/logos/` + wire config.yaml | `./scripts/install_logo.sh logo.png` |
-| `scripts/fake_slack.py` | Local mock Slack webhook for testing notifications | `python3 scripts/fake_slack.py` |
 
 ### `cleanup.sh` commands
 

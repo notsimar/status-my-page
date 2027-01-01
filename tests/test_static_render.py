@@ -51,8 +51,15 @@ class TestDeterministicRendering:
         r1 = admin.get("/api/export/static")
         r2 = admin.get("/api/export/static")
         assert r1.status_code == r2.status_code == 200
+        # The page embeds the clock in three fields (Generated: label, the
+        # staleAsOf span, data-generated-iso); two GETs can straddle a
+        # second boundary, so normalize ALL of them before diffing.
         norm = [re.sub(r"Generated: [^<]+", "Generated: <TS>", x)
                 for x in (r1.text, r2.text)]
+        norm = [re.sub(r'(<span id="staleAsOf">)[^<]*', r"\g<1><TS>", x)
+                for x in norm]
+        norm = [re.sub(r'data-generated-iso="[^"]*"', 'data-generated-iso="<TS>"', x)
+                for x in norm]
         assert norm[0] == norm[1]
 
 

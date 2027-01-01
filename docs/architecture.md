@@ -178,7 +178,7 @@ All state transitions and service entries are committed directly to SQLite (`ins
 
 | Layer            | Technology                       | Version Constraint           | Justification                                                           |
 |------------------|----------------------------------|------------------------------|-------------------------------------------------------------------------|
-| Runtime          | Python                           | 3.9+ (tested 3.9–3.14)       | stdlib sqlite3, yaml via pyyaml                                         |
+| Runtime          | Python                           | CPython 3.10–3.14            | stdlib sqlite3, yaml via pyyaml                                         |
 | Web Framework    | Flask                            | Latest from requirements.txt | Lightweight WSGI, built-in sessions                                     |
 | Database         | SQLite                           | Bundled with Python 3        | Zero-config file-based DB, WAL mode                                     |
 | Config Format    | YAML (PyYAML)                    | —                            | Human-editable, standard for config files                               |
@@ -314,7 +314,7 @@ worker loop (one thread, fcntl-locked to a single instance)
      healthy→unhealthy and unhealthy→healthy both recorded (event_type="status")
 ```
 
-**Safety caps** (constants.py / implementation): `HEALTHCHECK_INTERVAL_DEFAULT` 60s, `HEALTHCHECK_TIMEOUT_DEFAULT` 10s, `HEALTHCHECK_RETRIES_DEFAULT` 2 (retries are clamped to a minimum of 1 at parse time — see the retry ladder above). Redirect depth 5, curl max-time = timeout + 5.
+**Safety caps** (statuspage/healthcheck_probes.py): `HEALTHCHECK_INTERVAL_DEFAULT` 60s, `HEALTHCHECK_TIMEOUT_DEFAULT` 10s, `HEALTHCHECK_RETRIES_DEFAULT` 2 (retries are clamped to a minimum of 1 at parse time — see the retry ladder above). Redirect depth 5, curl max-time = timeout + 5.
 
 > Note: the running healthcheck implementation is `_healthcheck_impl.py`
 > (loaded as top-level `healthcheck` via the repo-root alias) plus its pure

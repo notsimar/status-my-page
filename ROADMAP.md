@@ -198,9 +198,11 @@ that a green unit/live gate does not cover.
 
 **Housekeeping**
 
-- **Vendored wheels** [E6]: 73 files, 13 MB; 37 are macOS builds. README claims
-  Python 3.9+ and macOS development, but there are no Linux 3.9 binary wheels.
-  Decide the supported matrix, then trim to it.
+- **Vendored wheels** [E6]: pruned to the Linux cp310–cp314 matrix — 29 files,
+  8.6 MB (was 73 files / 13 MB incl. 37 macOS builds and unreachable legacy
+  copies); aarch64 manylinux kept pending an ARM-target decision. Offline
+  `pip install --no-index --find-links vendor -r requirements.txt` verified on
+  3.14; 3.10–3.13 coverage is CI's job.
 - **Startup archive** [E4]: skip writing a snapshot identical to the last one.
 - **Test speed and isolation:** use the declared `slow` marker; stop sharing one
   database across the whole session (suite ≈103 s).

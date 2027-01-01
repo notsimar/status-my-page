@@ -32,6 +32,21 @@ HEAD.
   `InputRejected` handler (verified live). The lookalike guards in
   `routes_publish` / `routes_uptime` are reachable (raw `get_json`) and were
   kept.
+- Orphan scripts with no callers: `scripts/export_db.py` (docs promised a
+  "nightly" export, but no cron/scheduler exists anywhere — `install.sh` has
+  zero cron references; `scripts/backup_db.py` covers backups),
+  `scripts/fake_slack.py` (superseded by the `fake_slack_url` fixture in
+  `tests/conftest.py`), and top-level `init_db.py` (hard-coded dev paths;
+  real callers use `statuspage.db.init_db` directly). README and
+  `docs/scripts-and-maintenance.md` rows removed with them.
+- `vendor/` pruned 73 → 29 wheels (13 MB → 8.6 MB): all 37 `*macosx*` builds
+  and the unreachable `importlib_metadata` (×2), `zipp` (×2),
+  `typing_extensions` 4.16.0, `click` 8.1.8 and `python_dotenv` 1.1.1 copies
+  are gone; every linux x86_64/aarch64 manylinux wheel, `packaging`
+  (unconditional gunicorn dep) and the modern pure-PyPI copies are kept.
+  Offline install verified on CPython 3.14:
+  `pip install --no-index --find-links vendor -r requirements.txt` → exit 0
+  (3.10–3.13 wheel coverage is exercised by the CI matrix).
 
 ### Fixed
 - Unused imports in `statuspage/_healthcheck_impl.py` (`ipaddress`, `re`,
@@ -59,6 +74,38 @@ HEAD.
   "STATUS_ADMIN_PASS_HASH must be set" and made all three fail. The values are
   per-command, not exported, so the pytest suite keeps setting its own hash.
   Pinned by `test_ci_release.py::TestCiWorkflow::test_gate_supplies_import_env_for_fresh_checkout`.
+- `tests/test_health.sh` is honestly labelled a manual post-deploy smoke tool
+  to run against a deployed URL — it is executed by neither CI nor
+  `scripts/validate.sh` (its header claimed "fast enough for CI pipelines";
+  `docs/testing.md` and `docs/scripts-and-maintenance.md` aligned).
+- Docs overclaims corrected to the CI-tested reality (matrix: CPython
+  3.10–3.14 on ubuntu-latest): README prerequisites row (was "3.9+", incl. a
+  macOS 3.9.6 claim) and OS-support line (Linux distros only), `install.sh`
+  preflight guard and message (>= 3.9 → >= 3.10), README/docs test-count
+  baseline 945 → 935, `docs/architecture.md` runtime row and
+  `HEALTHCHECK_*_DEFAULT` attribution (`constants.py` →
+  `statuspage/healthcheck_probes.py`, its actual home), and
+  `docs/deployment-guide.md` prerequisites (3.9+ → 3.10+; macOS support row
+  removed).
+- Flaky test fixed: `test_static_render.py`'s export-determinism test now
+  normalizes all three clock-embedded fields (the `Generated:` label, the
+  `#staleAsOf` span and `data-generated-iso`) — it normalized only one, so
+  two GETs straddling a second boundary could fail it spuriously. The old B3
+  masked this with `2>/dev/null` and no pass/fail gate; after the B3→B1
+  merge the flake became gate-visible. All other rendered bytes are still
+  compared verbatim (verified adversarially: added, removed and edited
+  content still fails the test).
+
+### Changed
+- Packaging: `.dockerignore` now excludes `vendor/` — the image pip-installs
+  from PyPI (`Dockerfile` has no `--find-links`), so `COPY . .` was baking
+  13 MB of unreachable wheels into every image. Also dropped the redundant
+  trailing `python-dotenv` arg from the Dockerfile pip install (line 4 of
+  `requirements.txt` already pins it).
+- `scripts/validate.sh`: B3 no longer re-runs the entire pytest suite solely
+  to grep a coverage TOTAL row. B1's run now carries B3's `--cov` flags and
+  B3 greps the TOTAL row from B1's log — one suite pass serves both checks,
+  same 22-check table, no assertion weakened.
 
 ## [1.5.0] - 2026-12-31
 

@@ -97,7 +97,7 @@ if [ -n "$OPT_NOTE" ]; then skip "A0b optional tools" "$OPT_NOTE"; fi
 # ── A. Static analysis ───────────────────────────────────────────
 echo "[A] static analysis" >&2
 if "$PY" -m compileall -q statuspage app.py input_filter.py constants.py healthcheck.py \
-     init_db.py scripts/*.py >/dev/null 2>&1; then
+     scripts/*.py >/dev/null 2>&1; then
   ok "A1 py_compile" "all python sources compile"
 else
   no "A1 py_compile" "compile errors"
@@ -150,7 +150,10 @@ fi
 
 # ── B. Unit / structural ─────────────────────────────────────────
 echo "[B] unit + structural" >&2
-if "$PY" -m pytest -q >/tmp/val_pytest.log 2>&1; then
+# B3's coverage measurement merged into this run (one suite pass serves both
+# B1 and B3; B3 just greps the TOTAL row out of this log).
+if "$PY" -m pytest -q --cov=app --cov=statuspage --cov=input_filter --cov=healthcheck \
+     --cov-report=term >/tmp/val_pytest.log 2>&1; then
   ok "B1 full suite" "$(grep -oE '[0-9]+ passed' /tmp/val_pytest.log | tail -1)"
 else
   no "B1 full suite" "$(tail -2 /tmp/val_pytest.log | tr '\n' ' ')"
@@ -166,8 +169,7 @@ else
   no "B2 MC/DC standalone" "failing:$mcdc_fail"
 fi
 
-COV=$("$PY" -m pytest -q --cov=app --cov=statuspage --cov=input_filter --cov=healthcheck \
-      --cov-report=term 2>/dev/null | grep -E '^TOTAL' | awk '{print $NF}')
+COV=$(grep -E '^TOTAL' /tmp/val_pytest.log | awk '{print $NF}')
 if [ -n "$COV" ]; then ok "B3 coverage" "total $COV"; else no "B3 coverage" "could not measure"; fi
 
 # ── C. Contracts ─────────────────────────────────────────────────

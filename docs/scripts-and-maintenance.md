@@ -30,10 +30,8 @@
 | `lib.sh` (sourced, not run) | Shared error-reporting helpers: die/warn/step/ok/run_step/require_cmd | — | — |
 | `dev-setup.sh` | Interactive developer quick-start: git pull, venv, prompts, env | None (user) | Creates `.env.local`, venv, `instance/` DB |
 | `scripts/backup.sh` + `scripts/backup_db.py` | SQLite + `config.yaml` backup via the SQLite backup API and a paired config copy (both 0600): create, `--list`, `--prune`, interactive `--restore` (restores both; 30-day default retention) | None (user) | Writes `backups/` |
-| `scripts/export_db.py` | Nightly JSON export of `status_items` + `status_history` with 30-day retention | None (user) | Writes `exports/` |
 | `scripts/validate.sh` | Single-command validation gate (22 checks: static, suite, contracts, budgets, hygiene, live 33-case walker; 56-rule url_map contract) | None (user) | None (uses a throwaway copy) |
 | `scripts/system_test_walk.py` + `scripts/system_test_sink.py` | 33-case live functional walker (stdlib HTTP) + local HTTP/SMTP sink for healthcheck and alert verification | None (user) | Writes `/tmp/notify_e2e/*` |
-| `scripts/fake_slack.py` | Local mock Slack incoming webhook for manual testing | None (user) | None |
 | `scripts/docker-entrypoint.sh` | Docker entrypoint: seeds `config.yaml` into the persistent `instance/` volume once (0600) and execs the server (D5) | (container) | `/app/instance/config.yaml` |
 
 
@@ -171,7 +169,7 @@ sleep 1          # Grace period for socket cleanup
 Manages the status-change history timeline **over the admin API** (requires a
 running server — `./start.sh` or systemd). Reads `.env.local`/`.env` like
 start.sh; authenticates as admin using `HEALTH_PASS` (and optional
-`HEALTH_USER`, default `admin`) — same convention as `tests/test_health.sh`.
+`HEALTH_USER`, default `admin`) — same convention as the manual smoke tool `tests/test_health.sh`.
 
 ```
 ./clear_history.sh list                      # all services: id / entry count / last change
@@ -266,7 +264,7 @@ Automated, interactive deployment wizard for turning a bare Linux server into a 
 
 ### What it does
 
-1. Validates the install path (absolute, no `..`), then preflights for `python3` ≥ 3.9.
+1. Validates the install path (absolute, no `..`), then preflights for `python3` ≥ 3.10.
 2. Copies the app files (keeping an existing `config.yaml`; the default is copied only when absent) and creates `.venv`, installing `requirements.txt` from `vendor/` wheels first (`--no-index --find-links`) and falling back to PyPI.
 3. Writes `.env.local` (mode `0600`) with `STATUS_ADMIN_PASS_HASH` and a generated `STATUS_SECRET_KEY`; values are single-quoted so `$` in a scrypt hash survives sourcing.
 4. Seeds the SQLite database via `init_db()`.

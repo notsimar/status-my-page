@@ -121,7 +121,9 @@ Note: the module enables the (default-off) history feature via the `_history_on`
 
 ### Smoke — `tests/test_health.sh`
 
-Shell-based suite of 8 live-server checks (H0–H7: page render + status rows,
+Manual post-deploy smoke tool — run against a deployed URL; **not executed by
+CI or `scripts/validate.sh`**. Shell-based suite of 8 live-server checks (H0–H7:
+page render + status rows,
 overall badge, static assets, `/auth-check`, login, unauthenticated mutation
 → 403, full green→degraded→red→green toggle cycle, notes API). Needs a
 running server plus `HEALTH_PASS` set (in the environment or `.env`).
@@ -136,7 +138,7 @@ Slack config resolution (defaults, env fallback, malformed-section tolerance,
 public listing masks the webhook URL), outbox enqueue/count, queue pruned to
 `max_queue` (oldest dropped), queue clearing, and chronological digest
 building with status labels. Uses the shared `_FakeSlack` webhook from
-`conftest.py`; `scripts/fake_slack.py` is the same server standalone.
+`conftest.py`.
 
 ### Observability & UX — `tests/test_logging.py` + `tests/test_ux_features.py` + `tests/test_env_shell_safety.py`
 
@@ -285,6 +287,9 @@ pytest tests/test_healthcheck.py::TestHealthcheckExceptionPaths -v
 ```
 
 ### Smoke Check
+
+Manual post-deploy smoke tool (not run by CI or `scripts/validate.sh`); point
+it at a running server:
 
 ```bash
 bash tests/test_health.sh                    # Default: http://localhost:8920

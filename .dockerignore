@@ -13,3 +13,4 @@ htmlcov
 logs/
 archives/
 instance/
+vendor/

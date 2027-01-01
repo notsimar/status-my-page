@@ -43,7 +43,7 @@ expected observable result, and — for the recorded run — the actual result.
 
 **Out of scope (covered elsewhere — see §11):**
 
-- Structural/MC/DC proofs of boolean guards → `docs/testing.md`, 945 automated tests
+- Structural/MC/DC proofs of boolean guards → `docs/testing.md`, 935 automated tests
 - Installation, systemd, Docker, and backup scripts → `docs/deployment-guide.md`
 - Load/performance/soak testing (no baseline exists yet)
 - Browser-rendered UI interaction (covered by `tests/test_ux_features.py` and manual walkthrough `docs/walkthrough-2026-08-21.md`)
@@ -66,7 +66,7 @@ attributable:
 
 | Level | Mechanism | Scope | Evidence |
 |---|---|---|---|
-| **L1 Unit / structural** | `pytest` (945 tests) | Functions, guards, MC/DC truth tables | `pytest -q` → exit 0 |
+| **L1 Unit / structural** | `pytest` (935 tests) | Functions, guards, MC/DC truth tables | `pytest -q` → exit 0 |
 | **L2 Component** | `pytest` with Flask `test_client` | Routes with seeded temp DB | per-module results |
 | **L3 Functional system** | `scripts/system_test_walk.py` over real HTTP against a running instance | End-to-end flows, real sockets, real SMTP, real subprocesses | this document, §9 |
 
@@ -153,7 +153,7 @@ python scripts/system_test_walk.py http://127.0.0.1:8933
 
 ## 6. Entry and exit criteria
 
-**Entry:** L1 suite green (945 passed); instance starts and answers `GET /`
+**Entry:** L1 suite green (935 passed); instance starts and answers `GET /`
 with 200; sinks reachable.
 
 **Exit:** all TC-01…TC-33 PASS; no open Severity-1/2 defects; restart

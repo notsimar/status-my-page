@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
 # ──────────────────────────────────────────────────────────────────────
-# Health-check test suite — smoke tests for the status page server
+# Health-check smoke suite — MANUAL post-deploy smoke tool
+#
+# Manual post-deploy smoke tool — run against a deployed URL; not executed
+# by CI or scripts/validate.sh.
 #
 # Validates that the server is healthy, pages render correctly, static
 # assets are served, and all top-level API endpoints (auth, toggle,
-# notes) respond as expected. Designed to be fast enough for CI pipelines
-# and post-deploy validation.
+# notes) respond as expected.
 #
 # Health-check matrix:
 #   ┌────┬───────────────────────────────────────────────────────┐
